@@ -5,14 +5,15 @@ from PIL import Image
 import torch
 from transformers import AutoProcessor
 import argparse
-from image_processor import getViewPath,existsImage
+from dataset_func.image_processor import getViewPath,existsImage
+from qwen_vl_utils import process_vision_info
 
 def create_multimodal_dataloader(
     processor,
     data_files,
     file_type="parquet",
     batch_size=4,
-    num_workers=0,
+    num_workers=4,
     use_main_picture_only=True
 ):
     """
@@ -30,7 +31,7 @@ def create_multimodal_dataloader(
         # 图片路径
         all_pictures = item["all_pictures"]
         # 这里只返回路径，实际图片加载在 collate_fn
-        text = f'{item["title"]} {item["description"]} {item["brand_name"]} {item["cate_name"]}'
+        text = item['text']
         return {
             "all_pictures": all_pictures,
             "text": text
@@ -43,24 +44,84 @@ def create_multimodal_dataloader(
         # 加载图片
         images = []
         for pics in batch_pics:
-            img_list = [Image.open(pic).convert("RGB") for pic in pics]
-            images.append(img_list)
+            # img_byte4 = Image.open(pics[0]).convert("RGB")
+            images.append(pics[0])
 
         # 只用主图还是全部图片
-        if use_main_picture_only:
-            flat_images = [img_list[0] for img_list in images]
-        else:
-            # 如果模型支持多图，可以直接传递 images
-            flat_images = images  # 注意：processor是否支持多张图片输入
+        # if use_main_picture_only:
+        #     flat_images = [img_list[0] for img_list in images]
+        # else:
+        #     # 如果模型支持多图，可以直接传递 images
+        #     flat_images = images  # 注意：processor是否支持多张图片输入
+
+# ===== 处理图片输入 =====
+        messages_batch = []
+        for text, image in zip(batch_texts, images):
+            messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image","image": image},
+                        # {"type": "text", "text": text}
+                    ]
+                }
+            ]
+            messages_batch.append(messages)
+        
+        texts = []
+        image_inputs_list = []
+        for messages in messages_batch:
+            image_inputs, video_inputs = process_vision_info(messages)
+
+            text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            texts.append(text)
+
+            image_inputs_list.append(image_inputs)
+
 
         # processor 处理
-        inputs = processor(
-            text=batch_texts,
-            images=flat_images,
+        inputs_image = processor(
+            text=texts,
+            images=image_inputs_list,
             return_tensors="pt",
             padding=True
         )
-        return inputs
+
+# ===== 处理文本输入 =====
+        messages_batch_text = []
+        for text, image in zip(batch_texts, images):
+            messages = [
+                {
+                    "role": "user",
+                    "content": [
+                        # {"type": "image","image": image},
+                        {"type": "text", "text": text}
+                    ]
+                }
+            ]
+            messages_batch_text.append(messages)
+        
+        texts = []
+        # image_inputs_list = []
+        for messages in messages_batch_text:
+            # image_inputs, video_inputs = process_vision_info(messages)
+
+            text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            texts.append(text)
+
+            # image_inputs_list.append(image_inputs)
+
+
+        # processor 处理
+        inputs_text = processor(
+            text=texts,
+            images=None,
+            return_tensors="pt",
+            padding=True
+        )
+
+        return {'image_inputs':inputs_image,
+                'text_inputs':inputs_text}
     
     def map_fn(item):
         # 构造 all_pictures 字段（主图 + 副图）
@@ -72,6 +133,9 @@ def create_multimodal_dataloader(
         ]
         # 覆盖原字段
         item["all_pictures"] = all_pictures
+        text = f'{item["title"]} {item["description"]} {item["brand_name"]} {item["cate_name"]}'
+        item['text'] = text
+
         return item
 
     

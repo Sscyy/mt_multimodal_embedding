@@ -1,5 +1,5 @@
 import os
-
+import logging
 local_path_preffix="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/huoshijie/mm_pretrain/sample" 
 
 def hashCodeVal(value,input_bucket):
@@ -17,12 +17,12 @@ def existsImage(key):
         else:
             return 0
     except Exception as e:
-        print(e)
+        logging.error(f"检查图片存在性失败: {key}, 错误: {e}")
         return 0
     
 
 def getViewPath(pk,product_type,url):
-
+    pk = str(pk)
     file_id = url.split("/")[-1].split(".")[0]
 
     hash_code_val = 999 # 异常pk直接保存到999桶号
