@@ -10,7 +10,6 @@ import time
 
 logger = logging.getLogger('training')
 
-
 class MRLContrastiveTrainer:
     def __init__(
         self,
@@ -60,26 +59,37 @@ class MRLContrastiveTrainer:
     
     def extract_embedding(self, inputs):
         """提取 embedding 并通过 MRL Head"""
-        # 移到 GPU
-        inputs = {k: v.to(self.device) for k, v in inputs.items()}
-        # 前向传播
-        outputs = self.model(
-            **inputs,
-            output_hidden_states=True,
-            return_dict=True
-        )
+        try:
+            # 移到 GPU
+            inputs = {k: v.to(self.device) for k, v in inputs.items()}
+            # 前向传播
+            outputs = self.model(
+                **inputs,
+                output_hidden_states=True,
+                return_dict=True
+            )
         
-        last_hidden_state = outputs.hidden_states[-1]  # [B, L, D]
+            last_hidden_state = outputs.hidden_states[-1]  # [B, L, D]
         
-        attention_mask = inputs['attention_mask']
-        mask_expanded = attention_mask.unsqueeze(-1).expand(last_hidden_state.size()).to(last_hidden_state.dtype)
+            attention_mask = inputs['attention_mask']
+            mask_expanded = attention_mask.unsqueeze(-1).expand(last_hidden_state.size()).to(last_hidden_state.dtype)
         
-        sum_embeddings = torch.sum(last_hidden_state * mask_expanded, dim=1)
-        sum_mask = torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
-        pooled = sum_embeddings / sum_mask  # [B, D]
+            sum_embeddings = torch.sum(last_hidden_state * mask_expanded, dim=1)
+            sum_mask = torch.clamp(mask_expanded.sum(dim=1), min=1e-9)
+            pooled = sum_embeddings / sum_mask  # [B, D]
         
-        embeddings = self.mrl_head(pooled)  # [B, max_dim]
-        return embeddings
+            embeddings = self.mrl_head(pooled)  # [B, max_dim]
+            return embeddings
+        except torch.cuda.OutOfMemoryError as e:
+            logger.error(f"✗ GPU 显存不足 (extract_embedding): {e}")
+            logger.error(f"  当前显存: {torch.cuda.memory_allocated()/1024**3:.2f} GiB")
+            logger.error(f"  已预留: {torch.cuda.memory_reserved()/1024**3:.2f} GiB")
+            raise
+        except Exception as e:
+            logger.error(f"✗ extract_embedding 失败: {e}")
+            logger.error(f"  inputs keys: {inputs.keys()}")
+            logger.error(f"  inputs shapes: {[v.shape for v in inputs.values() if hasattr(v, 'shape')]}")
+            raise
     
     def mrl_contrastive_loss(self, image_embeddings, text_embeddings):
         """
@@ -129,36 +139,35 @@ class MRLContrastiveTrainer:
     
     def train_step(self, batch):
         """单步训练"""
-        image_inputs = batch['image_inputs']
-        text_inputs = batch['text_inputs']
+        try:
+            image_inputs = batch['image_inputs']
+            text_inputs = batch['text_inputs']
         
-        # 提取 embedding
-        if self.mixed_precision:
-            with torch.amp.autocast(device_type='cuda', dtype=torch.bfloat16):
+            # 提取 embedding
+            if self.mixed_precision:
+                with torch.amp.autocast(device_type='cuda', dtype=torch.bfloat16):
+                    image_embeddings = self.extract_embedding(image_inputs)
+                    text_embeddings = self.extract_embedding(text_inputs)
+                    loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
+            else:
                 image_embeddings = self.extract_embedding(image_inputs)
                 text_embeddings = self.extract_embedding(text_inputs)
                 loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
-        else:
-            image_embeddings = self.extract_embedding(image_inputs)
-            text_embeddings = self.extract_embedding(text_inputs)
-            loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
         
-        # 反向传播
-        self.optimizer.zero_grad()
+            # 反向传播
+            self.optimizer.zero_grad()
+            loss.backward()
+            self.optimizer.step()
         
-        # if self.mixed_precision:
-        #     self.scaler.scale(loss).backward()
-        #     self.scaler.step(self.optimizer)
-        #     self.scaler.update()
-        # else:
-        loss.backward()
-        self.optimizer.step()
+            if self.scheduler is not None:
+                self.scheduler.step()
         
-        if self.scheduler is not None:
-            self.scheduler.step()
+            return loss_dict
+        except Exception as e:
+            logger.error(f"✗ 训练步骤失败 (Step {self.global_step}): {e}")
+            logger.error(f"  Batch keys: {batch.keys()}")
+            raise
         
-        return loss_dict
-    
     def train(self, num_epochs):
 
         logger.info("开始训练") 
@@ -216,22 +225,28 @@ class MRLContrastiveTrainer:
                 # 📌 定期评估
                 if self.evaluator and self.eval_dataloader:
                     if self.global_step % self.eval_step_interval == 0:
-                        logger.info("")
-                        logger.info(f"触发评估 (Step {self.global_step}, Epoch {epoch + batch_idx/len(self.dataloader):.2f})")
+                        try:
+                            logger.info("")
+                            logger.info(f"触发评估 (Step {self.global_step}, Epoch {epoch + batch_idx/len(self.dataloader):.2f})")
                         
-                        # 评估
-                        eval_metrics = self.evaluator.evaluate(
-                            self.model,
-                            self.mrl_head,
-                            self.eval_dataloader,
-                            self.device
-                        )
-                        # 输出结果
-                        self.evaluator.log_metrics(eval_metrics, step=self.global_step)
+                            # 评估
+                            eval_metrics = self.evaluator.evaluate(
+                                self.model,
+                                self.mrl_head,
+                                self.eval_dataloader,
+                                self.device
+                            )
+                            # 输出结果
+                            self.evaluator.log_metrics(eval_metrics, step=self.global_step)
                         
-                        # 切回训练模式
-                        self.model.train()
-                        self.mrl_head.train()
+                            # 切回训练模式
+                            self.model.train()
+                            self.mrl_head.train()
+                        except Exception as e:
+                            logger.error(f"✗ 评估失败 (Step {self.global_step}): {e}")
+                            logger.error("继续训练...")
+                            self.model.train()
+                            self.mrl_head.train()
    
                 
                 # 保存模型
@@ -278,4 +293,4 @@ class MRLContrastiveTrainer:
             logger.info(f"✓ 模型检查点已保存: {checkpoint_dir}")
             
         except Exception as e:
-            logger.error(f"✗ 模型检查点保存失败: {e}")
+            logger.error(f"✗ 模型检查点保存失败: {e}")            

@@ -36,8 +36,10 @@ def create_multimodal_dataloader(
     logger.info("数据加载配置:")
     logger.info(f"  - 数据文件: {data_files}")
     logger.info(f"  - 文件类型: {file_type}")
-    logger.info(f"  - Batch Size: {batch_size}")
-    logger.info(f"  - Num Workers: {num_workers}")
+    logger.info(f"  - train Batch Size: {train_batch_size}")
+    logger.info(f"  - test Batch Size: {eval_batch_size}")
+    logger.info(f"  - train Num Workers: {num_workers_train}")
+    logger.info(f"  - test Num Workers: {num_workers_eval}")
 
     def preprocess_fn(item):
 
