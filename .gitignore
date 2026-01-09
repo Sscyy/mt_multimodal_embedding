@@ -2,3 +2,4 @@ test.ipynb
 gpu_continue.py
 logs/
 output/
+__pycache__/

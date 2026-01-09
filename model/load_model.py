@@ -1,20 +1,34 @@
 import torch
+import logging
 from transformers import Qwen3VLForConditionalGeneration, AutoProcessor
 from peft import LoraConfig, get_peft_model
 
+logger = logging.getLogger('training')
+
 
 def load_qwen_vl_model(args):
+    logging.info('开始加载 Qwen3-VL 模型')
 
-    # 加载 Processor
     processor = AutoProcessor.from_pretrained(args.pretrain_model_path, min_pixels=256*28*28, max_pixels=1280*28*28)  # 待处理
 
-    # 加载模型 (使用 bfloat16 节省显存)
-    model = Qwen3VLForConditionalGeneration.from_pretrained(
-            args.pretrain_model_path,
-            torch_dtype=torch.bfloat16,
-            device_map="auto"
-        ) 
-    
+    try:
+        model = Qwen3VLForConditionalGeneration.from_pretrained(
+                args.pretrain_model_path,
+                torch_dtype=torch.bfloat16,
+                device_map="auto"
+            ) 
+
+        logger.info("✓ 基础模型加载成功")
+        logger.info("模型配置:")
+        logger.info(f"  - 隐藏层维度: {model.config.text_config.hidden_size}")
+        logger.info(f"  - 数据类型: {next(model.parameters()).dtype}")
+        logger.info(f"  - 设备: {next(model.parameters()).device}")
+
+    except Exception as e:
+        logger.error(f'模型加载失败：{e}')
+        raise
+
+
     # --- 使用LoRA微调 ---
     peft_config = LoraConfig(
         r=16,
@@ -25,10 +39,25 @@ def load_qwen_vl_model(args):
         task_type="CAUSAL_LM" 
     )
 
-    model = get_peft_model(model, peft_config)
+    try:
+        model = get_peft_model(model, peft_config)
+
+        logger.info("模型 LoRA 应用成功")
+        trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        all_params = sum(p.numel() for p in model.parameters())
+        trainable_percent = trainable_params / all_params * 100
+
+        logger.info("参数统计:")
+        logger.info(f"  - 可训练参数: {trainable_params:,} ({trainable_params/1e6:.2f}M)")
+        logger.info(f"  - 总参数: {all_params:,} ({all_params/1e9:.2f}B)")
+        logger.info(f"  - 可训练比例: {trainable_percent:.4f}%")
+
+    except Exception as e:
+        logger.error(f"✗ LoRA 应用失败: {e}")
+        raise
+
 
     if hasattr(args, 'print_model_param') and args.print_model_param:
-        # 打印模型参数量
         model.print_trainable_parameters()
 
     return model, processor

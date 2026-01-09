@@ -1,4 +1,4 @@
-
+import logging
 from datasets import load_dataset
 from torch.utils.data import DataLoader
 from PIL import Image
@@ -7,14 +7,20 @@ from transformers import AutoProcessor
 import argparse
 from dataset_func.image_processor import getViewPath,existsImage
 from qwen_vl_utils import process_vision_info
+from torch.utils.data import random_split
+
+logger = logging.getLogger('training')
 
 def create_multimodal_dataloader(
     processor,
     data_files,
     file_type="parquet",
-    batch_size=4,
-    num_workers=4,
-    use_main_picture_only=True
+    train_batch_size=8,
+    eval_batch_size=200,
+    num_workers_train=8,
+    num_workers_eval=16,
+    train_ratio = 50/51
+    # use_main_picture_only=True
 ):
     """
     生成多模态 DataLoader
@@ -25,6 +31,13 @@ def create_multimodal_dataloader(
     :param use_main_picture_only: 是否只使用主图（True），否则主图+副图
     :return: PyTorch DataLoader
     """
+
+    logger.info("开始创建 DataLoader")
+    logger.info("数据加载配置:")
+    logger.info(f"  - 数据文件: {data_files}")
+    logger.info(f"  - 文件类型: {file_type}")
+    logger.info(f"  - Batch Size: {batch_size}")
+    logger.info(f"  - Num Workers: {num_workers}")
 
     def preprocess_fn(item):
 
@@ -73,7 +86,7 @@ def create_multimodal_dataloader(
         for messages in messages_batch:
             image_inputs, video_inputs = process_vision_info(messages)
 
-            text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
             texts.append(text)
 
             image_inputs_list.append(image_inputs)
@@ -106,7 +119,7 @@ def create_multimodal_dataloader(
         for messages in messages_batch_text:
             # image_inputs, video_inputs = process_vision_info(messages)
 
-            text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+            text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
             texts.append(text)
 
             # image_inputs_list.append(image_inputs)
@@ -151,15 +164,39 @@ def create_multimodal_dataloader(
     dataset = dataset.filter(filter_fn, num_proc=8)
     dataset.set_transform(preprocess_fn)
 
+    total_size = len(dataset)
+    train_size = int(total_size * train_ratio)
+    eval_size = total_size - train_size
+    train_dataset, eval_dataset = random_split(
+        dataset,
+        [train_size, eval_size],
+        generator=torch.Generator().manual_seed(2333)
+    )
     # 封装 collate_fn 以传入 processor
     def lambda_collate(batch):
         return collate_fn(batch)
 
-    dataloader = DataLoader(
-        dataset,
-        batch_size=batch_size,
-        shuffle=True,
-        collate_fn=lambda_collate,
-        num_workers=num_workers
-    )
-    return dataloader
+    logger.info("创建 DataLoader...")
+    try:
+        train_dataloader = DataLoader(
+            train_dataset,
+            batch_size=train_batch_size,
+            shuffle=True,
+            collate_fn=lambda_collate,
+            num_workers=num_workers_train
+        )
+        logger.info(f"  ✓ 训练 DataLoader: 总样本数={len(train_dataloader)}, Batch数: {len(train_dataloader):,}, Workers={num_workers_train}")
+        eval_dataloader = DataLoader(
+            eval_dataset,
+            batch_size=eval_batch_size,
+            shuffle=False,  
+            collate_fn=lambda_collate,
+            num_workers=num_workers_eval
+        )
+
+        logger.info(f"  ✓ 测试 DataLoader: 总样本数={len(eval_dataloader)}, Batch数: {len(eval_dataloader):,}, Workers={num_workers_eval}")
+
+    except Exception as e:
+        logger.error(f"✗ DataLoader 创建失败: {e}")
+        raise
+    return train_dataloader, eval_dataloader
