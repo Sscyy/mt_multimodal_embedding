@@ -4,7 +4,8 @@ def parse_args():
     parser = argparse.ArgumentParser()
     
     parser.add_argument("--pretrain_model_path", type=str, required=True)
-    parser.add_argument("--dataset", type=str, required=True)
+    parser.add_argument("--dataset", type=str, required=True, help="训练数据集路径")
+    parser.add_argument("--eval_dataset", type=str, required=True, help="评测数据集路径")
     parser.add_argument("--output_dir", type=str, default="./output")
     parser.add_argument("--log_dir", type=str, default="./logs")
     
@@ -19,7 +20,6 @@ def parse_args():
     parser.add_argument("--warmup_steps", type=int, default=100)
     
     # MRL 参数
-    parser.add_argument("--mrl_output_dim", type=int, default=1024, help="MRL Head 输出维度")
     parser.add_argument("--mrl_nesting_dims", type=int, nargs='+', default=[32, 64, 128, 256, 512, 1024])
     parser.add_argument("--temperature", type=float, default=0.07)
     
@@ -27,4 +27,8 @@ def parse_args():
     parser.add_argument("--save_interval", type=int, default=500)
     parser.add_argument("--mixed_precision", action="store_true")
     
+    # 分布式训练参数
+    parser.add_argument("--local_rank", type=int,  help="local rank for DistributedDataParallel")
+    parser.add_argument("--find_unused_parameters", action="store_true", help="DDP 查找未使用参数")
+
     return parser.parse_args()

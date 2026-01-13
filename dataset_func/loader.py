@@ -1,45 +1,52 @@
 import logging
 from datasets import load_dataset
 from torch.utils.data import DataLoader
+from torch.utils.data.distributed import DistributedSampler
 from PIL import Image
 import torch
+import torch.distributed as dist
 from transformers import AutoProcessor
 import argparse
 from dataset_func.image_processor import getViewPath,existsImage
 from qwen_vl_utils import process_vision_info
-from torch.utils.data import random_split
-
 logger = logging.getLogger('training')
 
 def create_multimodal_dataloader(
     processor,
     data_files,
+    batch_size=8,
+    num_workers=8,
     file_type="parquet",
-    train_batch_size=8,
-    eval_batch_size=200,
-    num_workers_train=8,
-    num_workers_eval=16,
-    train_ratio = 50/51
+    num_proc_map=8,  # 数据预处理并行进程数
+    shuffle=True,
+    dataset_name="Dataset",  # 用于日志输出
+    use_distributed=False,  # 是否使用分布式采样
     # use_main_picture_only=True
 ):
     """
     生成多模态 DataLoader
     :param processor: transformers 的 AutoProcessor 实例
-    :param data_files: json 数据文件路径list集合
+    :param data_files: 数据文件路径
     :param batch_size: 批大小
     :param num_workers: DataLoader 的多进程数
-    :param use_main_picture_only: 是否只使用主图（True），否则主图+副图
+    :param shuffle: 是否打乱数据
+    :param dataset_name: 数据集名称(用于日志)
     :return: PyTorch DataLoader
     """
 
-    logger.info("开始创建 DataLoader")
+    logger.info(f"开始创建 {dataset_name} DataLoader")
     logger.info("数据加载配置:")
-    logger.info(f"  - 数据文件: {data_files}")
+    # 处理单文件或多文件的日志输出
+    if isinstance(data_files, list):
+        logger.info(f"  - 数据文件数量: {len(data_files)}")
+        logger.info(f"  - 数据文件列表: {data_files}")
+    else:
+        logger.info(f"  - 数据文件: {data_files}")
     logger.info(f"  - 文件类型: {file_type}")
-    logger.info(f"  - train Batch Size: {train_batch_size}")
-    logger.info(f"  - test Batch Size: {eval_batch_size}")
-    logger.info(f"  - train Num Workers: {num_workers_train}")
-    logger.info(f"  - test Num Workers: {num_workers_eval}")
+    logger.info(f"  - Batch Size: {batch_size}")
+    logger.info(f"  - Num Workers: {num_workers}")
+    logger.info(f"  - 数据预处理并行数: {num_proc_map}")
+    logger.info(f"  - Shuffle: {shuffle}")
 
     def preprocess_fn(item):
 
@@ -148,7 +155,7 @@ def create_multimodal_dataloader(
         ]
         # 覆盖原字段
         item["all_pictures"] = all_pictures
-        text = f'{item["title"]} {item["description"]} {item["brand_name"]} {item["cate_name"]}'
+        text = f'{item["title"]} {item["description"]} {item["brand_name"]}'
         item['text'] = text
 
         return item
@@ -162,43 +169,43 @@ def create_multimodal_dataloader(
 
     # 加载数据集
     dataset = load_dataset(file_type, data_files=data_files, split="train")
-    dataset = dataset.map(map_fn, num_proc=8)
-    dataset = dataset.filter(filter_fn, num_proc=8)
+    dataset = dataset.map(map_fn, num_proc=num_proc_map)
+    dataset = dataset.filter(filter_fn, num_proc=num_proc_map)
     dataset.set_transform(preprocess_fn)
 
-    total_size = len(dataset)
-    train_size = int(total_size * train_ratio)
-    eval_size = total_size - train_size
-    train_dataset, eval_dataset = random_split(
-        dataset,
-        [train_size, eval_size],
-        generator=torch.Generator().manual_seed(2333)
-    )
     # 封装 collate_fn 以传入 processor
     def lambda_collate(batch):
         return collate_fn(batch)
 
     logger.info("创建 DataLoader...")
     try:
-        train_dataloader = DataLoader(
-            train_dataset,
-            batch_size=train_batch_size,
-            shuffle=True,
-            collate_fn=lambda_collate,
-            num_workers=num_workers_train
-        )
-        logger.info(f"  ✓ 训练 DataLoader: 总样本数={len(train_dataloader)}, Batch数: {len(train_dataloader):,}, Workers={num_workers_train}")
-        eval_dataloader = DataLoader(
-            eval_dataset,
-            batch_size=eval_batch_size,
-            shuffle=False,  
-            collate_fn=lambda_collate,
-            num_workers=num_workers_eval
-        )
+        # 分布式采样器
+        sampler = None
+        if use_distributed and dist.is_initialized():
+            world_size = dist.get_world_size()
+            rank = dist.get_rank()
+            sampler = DistributedSampler(
+                dataset,
+                num_replicas=world_size,
+                rank=rank,
+                shuffle=shuffle,
+                seed=2333
+            )
+            logger.info(f"  使用分布式采样器: world_size={world_size}, rank={rank}")
 
-        logger.info(f"  ✓ 测试 DataLoader: 总样本数={len(eval_dataloader)}, Batch数: {len(eval_dataloader):,}, Workers={num_workers_eval}")
+        dataloader = DataLoader(
+            dataset,
+            batch_size=batch_size,
+            sampler=sampler,
+            shuffle=(shuffle and sampler is None),  # 有 sampler 时不使用 shuffle
+            collate_fn=lambda_collate,
+            num_workers=num_workers,
+            pin_memory=True  # 加速 GPU 传输
+        )
+        logger.info(f"  ✓ {dataset_name} DataLoader: 总样本数={len(dataset):,}, Batch数={len(dataloader):,}, Workers={num_workers}")
 
     except Exception as e:
         logger.error(f"✗ DataLoader 创建失败: {e}")
         raise
-    return train_dataloader, eval_dataloader
+
+    return dataloader

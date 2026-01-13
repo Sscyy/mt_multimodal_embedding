@@ -14,15 +14,13 @@ def load_qwen_vl_model(args):
     try:
         model = Qwen3VLForConditionalGeneration.from_pretrained(
                 args.pretrain_model_path,
-                torch_dtype=torch.bfloat16,
-                device_map="auto"
+                dtype=torch.bfloat16,
             ) 
 
         logger.info("✓ 基础模型加载成功")
         logger.info("模型配置:")
         logger.info(f"  - 隐藏层维度: {model.config.text_config.hidden_size}")
         logger.info(f"  - 数据类型: {next(model.parameters()).dtype}")
-        logger.info(f"  - 设备: {next(model.parameters()).device}")
 
     except Exception as e:
         logger.error(f'模型加载失败：{e}')

@@ -9,144 +9,161 @@ class RecallEvaluator:
     
     def __init__(self, nesting_dims, k_values=[1, 5, 10, 20]):
         """
-            k_values: 要计算的召回数
+        Args:
+            nesting_dims: MRL 嵌套维度列表
+            k_values: 要计算的召回数 (top-k)
         """
         self.nesting_dims = nesting_dims
         self.k_values = k_values
     
-    def extract_embeddings(self, model, mrl_head, dataloader, device='cuda'):
-        model.eval()
-        mrl_head.eval()
+    def extract_batch_embeddings(self, model, batch, device='cuda'):
+        """提取 batch 的 pooled embeddings (不再使用 MRL Head)"""
+        # 提取图像 embedding
+        image_inputs = {k: v.to(device) for k, v in batch['image_inputs'].items()
+                       if isinstance(v, torch.Tensor)}
         
-        image_embeddings = []
-        text_embeddings = []
+        outputs = model(**image_inputs, output_hidden_states=True, return_dict=True)
+        last_hidden = outputs.hidden_states[-1]
         
-        with torch.no_grad():
-            for batch in tqdm(dataloader, desc="提取 embeddings", leave=False):
-                # 提取图像 embedding
-                image_inputs = {k: v.to(device) for k, v in batch['image_inputs'].items() 
-                               if isinstance(v, torch.Tensor)}
+        # Mean pooling
+        mask = image_inputs['attention_mask'].unsqueeze(-1).expand(last_hidden.size()).to(last_hidden.dtype)
+        img_emb = (last_hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
                 
-                outputs = model(**image_inputs, output_hidden_states=True, return_dict=True)
-                last_hidden = outputs.hidden_states[-1]
+        # 提取文本 embedding
+        text_inputs = {k: v.to(device) for k, v in batch['text_inputs'].items()
+                      if isinstance(v, torch.Tensor)}
                 
-                # Mean pooling
-                mask = image_inputs['attention_mask'].unsqueeze(-1).expand(last_hidden.size()).to(last_hidden.dtype)
-                pooled = (last_hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
+        outputs = model(**text_inputs, output_hidden_states=True, return_dict=True)
+        last_hidden = outputs.hidden_states[-1]
                 
-                # 通过 MRL Head
-                img_emb = mrl_head(pooled)
-                image_embeddings.append(img_emb.cpu())
+        mask = text_inputs['attention_mask'].unsqueeze(-1).expand(last_hidden.size()).to(last_hidden.dtype)
+        txt_emb = (last_hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
                 
-                # 提取文本 embedding
-                text_inputs = {k: v.to(device) for k, v in batch['text_inputs'].items() 
-                              if isinstance(v, torch.Tensor)}
+        return img_emb, txt_emb
                 
-                outputs = model(**text_inputs, output_hidden_states=True, return_dict=True)
-                last_hidden = outputs.hidden_states[-1]
-                
-                mask = text_inputs['attention_mask'].unsqueeze(-1).expand(last_hidden.size()).to(last_hidden.dtype)
-                pooled = (last_hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
-                
-                txt_emb = mrl_head(pooled)
-                text_embeddings.append(txt_emb.cpu())
+    def compute_recall_at_k_batch(self, similarity_matrix, k):
+
+        B = similarity_matrix.shape[0]
         
-        # 拼接所有 batch
-        image_embeddings = torch.cat(image_embeddings, dim=0)  # [N, D]
-        text_embeddings = torch.cat(text_embeddings, dim=0)    # [N, D]
+        _, topk_indices = similarity_matrix.topk(k, dim=1)  # [B, k]
         
-        return image_embeddings, text_embeddings
+        correct = torch.arange(B, device=similarity_matrix.device).unsqueeze(1)  # [B, 1]
+        
+        correct_count = (topk_indices == correct).any(dim=1).sum().item()
+        
+        return correct_count
     
-    def compute_recall_at_k(self, similarity_matrix, k):
+    def evaluate(self, model, dataloader, device='cuda'):
         """
-        计算 Recall@K
-        Args:
-            similarity_matrix: [N, N] 相似度矩阵
-            k: K 值
-        Returns:
-            recall: Recall@K 值 (平均过的, 0至1之间)
-        """
-        N = similarity_matrix.shape[0]
-        
-        # 获取 top-k 索引
-        _, topk_indices = similarity_matrix.topk(k, dim=1)  # [N, k]
-        
-        # 正确答案是对角线（每个样本对应自己）
-        correct = torch.arange(N).unsqueeze(1)  # [N, 1]
-        
-        # 检查正确答案是否在 top-k 中
-        recall = (topk_indices == correct).any(dim=1).float().mean().item()
-        
-        return recall
-    
-    def evaluate(self, model, mrl_head, dataloader, device='cuda'):
-        """
+        逐 batch 评估 Recall@K
         Returns:
             metrics: dict, 包含所有维度的所有指标
         """
+        logger.info("开始评估 Recall@K (逐 batch 计算)")
 
-        logger.info("开始评估 Recall@K")
+        model.eval()
         
-        # 提取 embeddings
-        image_embeddings, text_embeddings = self.extract_embeddings(
-            model, mrl_head, dataloader, device
-        )
-        
-        N = image_embeddings.shape[0]
-        
-        all_metrics = {}
-        
-        # 对每个 MRL 维度评估
+        # 初始化统计字典: {dim: {k: {i2t_correct: count, t2i_correct: count}}}
+        stats = {}
         for dim in self.nesting_dims:
-            # 切片到当前维度
-            img_emb = image_embeddings[:, :dim]  # [N, dim]
-            txt_emb = text_embeddings[:, :dim]   # [N, dim]
-            
-            # 归一化
-            img_emb = F.normalize(img_emb, p=2, dim=1)
-            txt_emb = F.normalize(txt_emb, p=2, dim=1)
-            
-            # 计算相似度矩阵 [N, N]
-            similarity = torch.matmul(img_emb, txt_emb.T)
-            
-            sum_recalls = {}
-            # 计算 Image → Text Recall
-            i2t_recalls = {}
+            stats[dim] = {}
             for k in self.k_values:
-                if k <= N:
-                    recall = self.compute_recall_at_k(similarity, k)
-                    i2t_recalls[f'R@{k}'] = recall
-                    sum_recalls[f'R@{k}'] = recall
-            # 计算 Text → Image Recall
-            t2i_recalls = {}
-            for k in self.k_values:
-                if k <= N:
-                    recall = self.compute_recall_at_k(similarity.T, k)
-                    t2i_recalls[f'R@{k}'] = recall
-                    sum_recalls[f'R@{k}'] += recall
+                stats[dim][k] = {
+                    'i2t_correct': 0,  # Image → Text 正确数
+                    't2i_correct': 0   # Text → Image 正确数
+                }
+        
+        total_samples = 0  # 总样本数
+        
+        with torch.no_grad():
+            for batch in tqdm(dataloader, desc="评估 Recall", leave=False):
+                img_emb, txt_emb = self.extract_batch_embeddings(
+                    model, batch, device
+                )
+        
+                batch_size = img_emb.shape[0]
+                total_samples += batch_size
             
-            # 计算平均
+                # 对每个 MRL 维度评估
+                for dim in self.nesting_dims:
+                    # 切片到当前维度
+                    img_emb_d = img_emb[:, :dim]  # [B, dim]
+                    txt_emb_d = txt_emb[:, :dim]   # [B, dim]
+            
+                    # 归一化
+                    img_emb_d = F.normalize(img_emb_d, p=2, dim=1)
+                    txt_emb_d = F.normalize(txt_emb_d, p=2, dim=1)
+            
+                    # 计算相似度矩阵 [B, B]
+                    similarity = torch.matmul(img_emb_d, txt_emb_d.T)
 
-            mean_recall = sum(list(i2t_recalls.values()) + list(t2i_recalls.values())) / (2 * len(self.k_values))
+                    # 计算每个 k 值的 Recall
+                    for k in self.k_values:
+                        if k <= batch_size: 
+                            # Image → Text
+                            i2t_correct = self.compute_recall_at_k_batch(similarity, k)
+                            stats[dim][k]['i2t_correct'] += i2t_correct
+
+                            # Text → Image
+                            t2i_correct = self.compute_recall_at_k_batch(similarity.T, k)
+                            stats[dim][k]['t2i_correct'] += t2i_correct
+
+        logger.info(f"✓ 评估完成，总样本数: {total_samples}")
+
+        # 计算最终指标
+        all_metrics = {}
+
+        for dim in self.nesting_dims:
+            i2t_recalls = {}
+            t2i_recalls = {}
+
+            for k in self.k_values:
+                # 计算 Recall@K = 正确数 / 总样本数
+                i2t_recall = stats[dim][k]['i2t_correct'] / total_samples
+                t2i_recall = stats[dim][k]['t2i_correct'] / total_samples
             
+                i2t_recalls[f'R@{k}'] = {
+                    'recall': i2t_recall,
+                    'correct': stats[dim][k]['i2t_correct'],
+                    'total': total_samples
+                }
+                t2i_recalls[f'R@{k}'] = {
+                    'recall': t2i_recall,
+                    'correct': stats[dim][k]['t2i_correct'],
+                    'total': total_samples
+                }
+
+            # 计算 Mean Recall (对所有 k 值的 recall 求平均)
+            i2t_mean_recall = sum(v['recall'] for v in i2t_recalls.values()) / len(self.k_values)
+            t2i_mean_recall = sum(v['recall'] for v in t2i_recalls.values()) / len(self.k_values)
+            
+            # 计算双向平均 Recall
+            bidirectional_recalls = {}
+            for k in self.k_values:
+                i2t_r = i2t_recalls[f'R@{k}']['recall']
+                t2i_r = t2i_recalls[f'R@{k}']['recall']
+                bidirectional_recalls[f'R@{k}'] = (i2t_r + t2i_r) / 2
+
             # 保存结果
             all_metrics[f'dim_{dim}'] = {
                 'i2t': i2t_recalls,
                 't2i': t2i_recalls,
-                'sum_recall':sum_recalls,
-                'mean': mean_recall
+                'i2t_mean_recall': i2t_mean_recall,  # Image → Text Mean Recall
+                't2i_mean_recall': t2i_mean_recall,  # Text → Image Mean Recall
+                'bidirectional': bidirectional_recalls,
+                'overall_mean': (i2t_mean_recall + t2i_mean_recall) / 2  # 双向 Mean Recall
             }
         
-        # 计算所有维度的平均
-        overall_mean = sum(m['mean'] for m in all_metrics.values()) / len(self.nesting_dims)
+        # 计算所有维度的总平均
+        overall_mean = sum(m['overall_mean'] for m in all_metrics.values()) / len(self.nesting_dims)
         all_metrics['overall_mean'] = overall_mean
-        
-        logger.info("✓ 评估完成")
         
         return all_metrics
     
     def log_metrics(self, metrics, step=None, epoch=None):
-
+        """
+        输出评估指标
+        """
         logger.info("="*80)
         if step is not None:
             logger.info(f"Recall@K 评估结果 (Step {step})")
@@ -161,24 +178,25 @@ class RecallEvaluator:
                 continue
             
             dim = dim_key.split('_')[1]
-            logger.info(f"\n维度 {dim}:")
+            logger.info(f"\n【维度 {dim}】")
             
             # Image → Text
             logger.info("  Image → Text:")
             for k, v in dim_metrics['i2t'].items():
-                logger.info(f"    {k}: {v:.4f}")
+                logger.info(f"    {k}: {v['recall']:.4f} ({v['correct']}/{v['total']})")
+            logger.info(f"    Mean Recall: {dim_metrics['i2t_mean_recall']:.4f}")
             
             # Text → Image
             logger.info("  Text → Image:")
             for k, v in dim_metrics['t2i'].items():
-                logger.info(f"    {k}: {v:.4f}")
+                logger.info(f"    {k}: {v['recall']:.4f} ({v['correct']}/{v['total']})")
+            logger.info(f"    Mean Recall: {dim_metrics['t2i_mean_recall']:.4f}")
 
-            logger.info('双向平均')
-            for k, v in dim_metrics['sum_recall'].items():
-                logger.info(f"    {k}: {v/2:.4f}") 
-            
-            # Mean
-            logger.info(f"  Mean: {dim_metrics['mean']:.4f}")
-        
-        logger.info(f"\n所有维度平均: {metrics['overall_mean']:.4f}")
+            # 双向平均
+            logger.info("  双向平均:")
+            for k, v in dim_metrics['bidirectional'].items():
+                logger.info(f"    {k}: {v:.4f}")
+            logger.info(f"    Overall Mean: {dim_metrics['overall_mean']:.4f}")
+
+        logger.info(f"\n【所有维度平均 Mean Recall】: {metrics['overall_mean']:.4f}")
         logger.info("="*80)
