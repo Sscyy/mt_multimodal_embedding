@@ -20,9 +20,9 @@ def main():
     print(f"[Rank {rank}] NCCL 初始化完成！")
 
     # 4. 造一个超级小的模型
-    model = nn.Linear(10, 10).to(local_rank)
+    model = nn.Linear(100000, 100000).to(local_rank)
     
-    # 5. 测试 DDP 包装 (如果你这里卡住，说明是环境网络问题)
+    # 5. 测试 DDP 包装 
     print(f"[Rank {rank}] 正在进行 DDP 包装...")
     model = DDP(model, device_ids=[local_rank])
     print(f"[Rank {rank}] DDP 包装成功！")

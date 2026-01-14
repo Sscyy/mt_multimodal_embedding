@@ -27,8 +27,11 @@ def parse_args():
     parser.add_argument("--save_interval", type=int, default=500)
     parser.add_argument("--mixed_precision", action="store_true")
     
+    # 内存优化参数
+    parser.add_argument("--use_gradient_checkpointing", action="store_true",help="启用梯度检查点")
+
     # 分布式训练参数
-    parser.add_argument("--local_rank", type=int,  help="local rank for DistributedDataParallel")
-    parser.add_argument("--find_unused_parameters", action="store_true", help="DDP 查找未使用参数")
+    parser.add_argument("--local_rank", type=int,  help="local rank for distributed training")
+    parser.add_argument("--deepspeed_config", type=str, default="ds_config.json", help="DeepSpeed 配置文件路径")
 
     return parser.parse_args()

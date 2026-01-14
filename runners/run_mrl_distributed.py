@@ -27,7 +27,8 @@ def main():
         dist.init_process_group(
             backend="nccl",
             world_size=world_size,
-            timeout=datetime.timedelta(minutes=30),
+            timeout=datetime.timedelta(seconds=30),
+            rank=global_rank,
             device_id=device
         )
         print(f"[Rank {global_rank}] ✓ 分布式初始化完成")
@@ -60,6 +61,8 @@ def main():
         hidden_size = model.config.text_config.hidden_size
         
         model = model.to(device)
+
+        print(f"霍士杰 模型初始化完成 模型所在设备是 {next(model.parameters()).device}")
         
         if is_main_process:
             model_params = sum(p.numel() for p in model.parameters())
@@ -177,6 +180,8 @@ def main():
         'log_dir': args.log_dir
     }
 
+    print(f"霍士杰 测试dist.barrier()之前 {local_rank}")
+
     if world_size > 1:
         if is_main_process:
             logger.info("")
@@ -187,6 +192,8 @@ def main():
 
     if is_main_process:
         logger.info("创建分布式训练器...")
+
+    print(f"霍士杰 测试一下是不是所有的卡都进入了 DistributedMRLTrainer {local_rank}")
     
     trainer = DistributedMRLTrainer(
         model=model,

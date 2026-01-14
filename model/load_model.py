@@ -14,13 +14,12 @@ def load_qwen_vl_model(args):
     try:
         model = Qwen3VLForConditionalGeneration.from_pretrained(
                 args.pretrain_model_path,
-                dtype=torch.bfloat16,
-            ) 
+                dtype=torch.bfloat16
+        )
 
-        logger.info("✓ 基础模型加载成功")
-        logger.info("模型配置:")
         logger.info(f"  - 隐藏层维度: {model.config.text_config.hidden_size}")
         logger.info(f"  - 数据类型: {next(model.parameters()).dtype}")
+        logger.info(f"  - 模型设备: {next(model.parameters()).device}")
 
     except Exception as e:
         logger.error(f'模型加载失败：{e}')
@@ -40,7 +39,7 @@ def load_qwen_vl_model(args):
     try:
         model = get_peft_model(model, peft_config)
 
-        logger.info("模型 LoRA 应用成功")
+        # 计算参数统计
         trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
         all_params = sum(p.numel() for p in model.parameters())
         trainable_percent = trainable_params / all_params * 100
@@ -53,6 +52,12 @@ def load_qwen_vl_model(args):
     except Exception as e:
         logger.error(f"✗ LoRA 应用失败: {e}")
         raise
+
+    # 启用梯度检查点
+    # if hasattr(args, 'use_gradient_checkpointing') and args.use_gradient_checkpointing:
+    #     logger.info("启用梯度检查点 (Gradient Checkpointing)")
+    #     model.gradient_checkpointing_enable()
+    #     logger.info(" 梯度检查点已启用")
 
 
     if hasattr(args, 'print_model_param') and args.print_model_param:

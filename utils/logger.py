@@ -18,7 +18,11 @@ def setup_logger(
         rank = dist.get_rank()
     
     if rank in [-1, 0]:
-        os.makedirs(log_dir, exist_ok=True)
+        try:
+            os.makedirs(log_dir, exist_ok=True)
+        except Exception as e:
+            print(f"[ERROR] Rank {rank} 无法创建日志目录 {log_dir}: {e}")
+            raise
     
     if dist.is_available() and dist.is_initialized():
         dist.barrier()
@@ -60,23 +64,29 @@ def setup_logger(
     
     # 📌 只有主进程写日志文件
     if rank in [-1, 0]:
-        # 文件 Handler
-        file_fmt = "[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s"
-        file_datefmt = "%Y-%m-%d %H:%M:%S"
-        file_formatter = logging.Formatter(file_fmt, file_datefmt)
+        try:
+            # 文件 Handler
+            file_fmt = "[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s"
+            file_datefmt = "%Y-%m-%d %H:%M:%S"
+            file_formatter = logging.Formatter(file_fmt, file_datefmt)
         
-        fh = logging.FileHandler(log_file, encoding='utf-8')
-        fh.setLevel(logging.INFO)
-        fh.setFormatter(file_formatter)
+            fh = logging.FileHandler(log_file, encoding='utf-8')
+            fh.setLevel(logging.INFO)
+            fh.setFormatter(file_formatter)
         
-        logger.addHandler(fh)
+            logger.addHandler(fh)
         
-        # 首条日志
-        logger.info("日志系统初始化完成")
-        logger.info(f"日志文件: {log_file}")
+            # 首条日志
+            logger.info("日志系统初始化完成")
+            logger.info(f"日志文件: {log_file}")
 
-        if rank != -1:
-            logger.info(f"分布式训练: Rank {rank}")
+            if rank != -1:
+                logger.info(f"分布式训练: Rank {rank}")
+        except Exception as e:
+            print(f"[ERROR] Rank {rank} 无法创建日志文件 {log_file}: {e}")
+            print(f"[DEBUG] 日志目录: {log_dir}")
+            print(f"[DEBUG] 日志文件名: {log_filename}")
+            raise
     else:
         # 非主进程：添加一个 NullHandler，不输出任何内容
         logger.addHandler(logging.NullHandler())

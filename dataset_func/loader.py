@@ -181,7 +181,12 @@ def create_multimodal_dataloader(
     try:
         # 分布式采样器
         sampler = None
-        if use_distributed and dist.is_initialized():
+        if use_distributed:
+            if not dist.is_initialized():
+                raise RuntimeError(
+                    "要求使用分布式采样器 (use_distributed=True)，但 torch.distributed 未初始化！"
+                    "请确保在创建 DataLoader 前调用 deepspeed.init_distributed() 或 torch.distributed.init_process_group()"
+                )
             world_size = dist.get_world_size()
             rank = dist.get_rank()
             sampler = DistributedSampler(
@@ -191,7 +196,8 @@ def create_multimodal_dataloader(
                 shuffle=shuffle,
                 seed=2333
             )
-            logger.info(f"  使用分布式采样器: world_size={world_size}, rank={rank}")
+            logger.info(f" 使用分布式采样器: world_size={world_size}, rank={rank}, shuffle={shuffle}")
+            logger.info(f" 每个 GPU 将处理约 {len(dataset)//world_size} 个样本")
 
         dataloader = DataLoader(
             dataset,

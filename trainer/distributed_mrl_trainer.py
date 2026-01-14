@@ -57,10 +57,15 @@ class DistributedMRLTrainer:
         torch.cuda.set_device(local_rank)
 
         # DDP
+        devices = set(param.device for param in model.parameters())
+        num_params = sum(p.numel() for p in model.parameters())
+        size_params = len(list(model.parameters()))
+        print(f"霍士杰 应用 DDP 包装 {self.world_size} {self.local_rank} {devices} {num_params} {size_params}")
+
         if self.world_size > 1:
             if self.is_main_process():
                 logger.info(f"应用 DDP 包装")
-                
+            
             model = DDP(
                 model,
                 device_ids=[self.local_rank],
