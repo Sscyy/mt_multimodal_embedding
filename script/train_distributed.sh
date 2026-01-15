@@ -24,11 +24,9 @@ MASTER_PORT=${MASTER_PORT:-29505}
 # export NCCL_SOCKET_NTHREADS=4
 # export NCCL_NSOCKS_PERTHREAD=8
 
-export NCCL_P2P_LEVEL=NVL
-export NCCL_P2P_DISABLE=1
 export NCCL_IB_DISABLE=1
 export NCCL_DEBUG=WARN     # 调试时使用 INFO，正式训练用 WARN
-export NCCL_TIMEOUT=1800   
+export NCCL_TIMEOUT=180   
 
 export OMP_NUM_THREADS=15
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
@@ -59,8 +57,8 @@ torchrun \
     --num_epochs 1 \
     --train_batch_size 10 \
     --test_batch_size 200 \
-    --num_workers_train 16 \
-    --num_workers_test 16 \
+    --num_workers_train 4 \
+    --num_workers_test 4 \
     --learning_rate 2e-5 \
     --warmup_steps 100 \
     --mrl_nesting_dims 16 32 64 128 256 512 1024 \

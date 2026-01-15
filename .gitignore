@@ -3,3 +3,8 @@ gpu_continue.py
 logs/
 output/
 __pycache__/
+test2.py
+test.py
+script/train_deepspeed.sh
+trainer/deepspeed_mrl_trainer.py
+runners/run_mrl_deepspeed.py

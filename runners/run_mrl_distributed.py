@@ -20,49 +20,42 @@ def main():
     world_size = int(os.environ.get("WORLD_SIZE", 1))
     
     torch.cuda.set_device(local_rank)
-    device = torch.device(f"cuda:{local_rank}")
-    
+
     if world_size > 1:
         print(f"[Rank {global_rank}] 初始化分布式 (device: cuda:{local_rank})...")
-        dist.init_process_group(
-            backend="nccl",
-            world_size=world_size,
-            timeout=datetime.timedelta(seconds=30),
-            rank=global_rank,
-            device_id=device
-        )
+        dist.init_process_group(backend="nccl", init_method="env://")
         print(f"[Rank {global_rank}] ✓ 分布式初始化完成")
     
+
     is_main_process = (global_rank == 0)
     
     # ============ 设置日志 ============
-    if is_main_process:
-        logger = setup_logger(
-            log_dir=args.log_dir,
-            name='training',
-            exp_name='qwen3-vl-2B-instruct-distributed',
-            batch_size=args.train_batch_size,
-            learning_rate=args.learning_rate
-        )
-        logger.info("="*80)
-        logger.info("分布式训练配置")
-        logger.info(f"  World Size: {world_size}")
-        logger.info(f"  Global Rank: {global_rank}")
-        logger.info(f"  Local Rank: {local_rank}")
-        logger.info(f"  Device: {device}")
-        logger.info("="*80)
+
+    logger = setup_logger(
+        log_dir=args.log_dir,
+        name='training',
+        exp_name='qwen3-vl-2B-instruct-distributed',
+        batch_size=args.train_batch_size,
+        learning_rate=args.learning_rate
+    )
+    logger.info("="*80)
+    logger.info("分布式训练配置")
+    logger.info(f"  World Size: {world_size}")
+    logger.info(f"  Global Rank: {global_rank}")
+    logger.info(f"  Local Rank: {local_rank}")
+    logger.info("="*80)
 
     # ============ 加载模型 ============
     try:
-        if is_main_process:
-            logger.info("加载模型...")
+
+        logger.info("加载模型...")
         
         model, processor = load_qwen_vl_model(args)
         hidden_size = model.config.text_config.hidden_size
         
-        model = model.to(device)
+        model.cuda(local_rank)
 
-        print(f"霍士杰 模型初始化完成 模型所在设备是 {next(model.parameters()).device}")
+        print(f"模型初始化完成 模型所在设备是 {next(model.parameters()).device}")
         
         if is_main_process:
             model_params = sum(p.numel() for p in model.parameters())
@@ -70,7 +63,7 @@ def main():
             logger.info(f"  模型参数: {model_params:,}")
             logger.info(f"  模型设备: {next(model.parameters()).device}")
             
-            # 验证 nesting_dims
+
             max_nesting_dim = max(args.mrl_nesting_dims)
             if max_nesting_dim > hidden_size:
                 logger.warning(f"⚠️  警告: 最大嵌套维度 {max_nesting_dim} 超过了模型 hidden_size {hidden_size}")
@@ -80,8 +73,7 @@ def main():
             logger.info(f"  MRL 嵌套维度: {args.mrl_nesting_dims}")
         
     except Exception as e:
-        if is_main_process:
-            logger.error(f"✗ 模型加载失败: {e}")
+        logger.error(f"✗ 模型加载失败: {e}")
         raise
 
     train_files = glob.glob(args.dataset)
@@ -110,14 +102,13 @@ def main():
             logger.info(f"✓ 训练集 DataLoader 创建完成")
             
     except Exception as e:
-        if is_main_process:
-            logger.error(f"✗ 训练集 DataLoader 创建失败: {e}")
+        logger.error(f"✗ 训练集 DataLoader 创建失败: {e}")
         raise
 
     eval_dataloader = None
     evaluator = None
     
-    if eval_files:
+    if eval_files and is_main_process:
         try:
             eval_dataloader = create_multimodal_dataloader(
                 processor=processor,
@@ -130,19 +121,18 @@ def main():
                 dataset_name="评测集",
                 use_distributed=False
             )
-            if is_main_process:
-                logger.info(f"✓ 评测集 DataLoader 创建完成")
+  
+            logger.info(f"✓ 评测集 DataLoader 创建完成")
 
             evaluator = RecallEvaluator(
                 nesting_dims=args.mrl_nesting_dims,
                 k_values=[1, 5, 10]
             )
-            if is_main_process:
-                logger.info(f"✓ 评估器创建完成")
+        
+            logger.info(f"✓ 评估器创建完成")
             
         except Exception as e:
-            if is_main_process:
-                logger.error(f"✗ 评测集 DataLoader 创建失败: {e}")
+            logger.error(f"✗ 评测集 DataLoader 创建失败: {e}")
             raise
 
     if is_main_process:
@@ -180,20 +170,16 @@ def main():
         'log_dir': args.log_dir
     }
 
-    print(f"霍士杰 测试dist.barrier()之前 {local_rank}")
-
     if world_size > 1:
         if is_main_process:
             logger.info("")
-            logger.info("同步所有进程")
+            logger.info("同步所有进程，准备开始训练")
         dist.barrier()
         if is_main_process:
-            logger.info("✓ 同步完成")
+            logger.info("✓ 所有进程同步完成，开始训练")
 
     if is_main_process:
         logger.info("创建分布式训练器...")
-
-    print(f"霍士杰 测试一下是不是所有的卡都进入了 DistributedMRLTrainer {local_rank}")
     
     trainer = DistributedMRLTrainer(
         model=model,
@@ -206,12 +192,10 @@ def main():
         local_rank=local_rank
     )
 
-    if is_main_process:
-        logger.info("✓ 分布式训练器初始化完成")
 
-    if is_main_process:
-        logger.info("="*80)
-        logger.info("开始分布式训练")
+    logger.info("✓ 分布式训练器初始化完成")
+    logger.info("="*80)
+    logger.info("开始分布式训练")
 
     try:
         trainer.train(num_epochs=args.num_epochs)

@@ -13,8 +13,8 @@ def parse_args():
     parser.add_argument("--train_batch_size", type=int, default=8)
 
     parser.add_argument("--test_batch_size", type=int, default=200) 
-    parser.add_argument("--num_workers_train", type=int, default=10)
-    parser.add_argument("--num_workers_test", type=int, default=16)
+    parser.add_argument("--num_workers_train", type=int, default=4)
+    parser.add_argument("--num_workers_test", type=int, default=4)
 
     parser.add_argument("--learning_rate", type=float, default=2e-5)
     parser.add_argument("--warmup_steps", type=int, default=100)

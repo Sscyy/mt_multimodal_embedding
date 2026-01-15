@@ -61,35 +61,32 @@ def setup_logger(
     
     # 设置日志级别为 INFO
     logger.setLevel(logging.INFO)
+    # handler
+    file_fmt = f"[%(asctime)s] [Rank {rank}] [%(levelname)s] %(message)s"
+    file_datefmt = "%Y-%m-%d %H:%M:%S"
+    file_formatter = logging.Formatter(file_fmt, file_datefmt)
     
     # 📌 只有主进程写日志文件
-    if rank in [-1, 0]:
-        try:
-            # 文件 Handler
-            file_fmt = "[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s"
-            file_datefmt = "%Y-%m-%d %H:%M:%S"
-            file_formatter = logging.Formatter(file_fmt, file_datefmt)
-        
+    try:
+        if rank in [-1, 0]:
+            # === 主进程配置 (全记录 + 屏幕输出) ===
+            
+            # A. 写文件 (INFO 级别)
             fh = logging.FileHandler(log_file, encoding='utf-8')
             fh.setLevel(logging.INFO)
             fh.setFormatter(file_formatter)
-        
             logger.addHandler(fh)
-        
-            # 首条日志
-            logger.info("日志系统初始化完成")
-            logger.info(f"日志文件: {log_file}")
 
-            if rank != -1:
-                logger.info(f"分布式训练: Rank {rank}")
-        except Exception as e:
-            print(f"[ERROR] Rank {rank} 无法创建日志文件 {log_file}: {e}")
-            print(f"[DEBUG] 日志目录: {log_dir}")
-            print(f"[DEBUG] 日志文件名: {log_filename}")
-            raise
-    else:
-        # 非主进程：添加一个 NullHandler，不输出任何内容
-        logger.addHandler(logging.NullHandler())
+            logger.info(f"日志初始化完成 (Rank {rank})")
+            logger.info(f"日志文件路径: {log_file}")
+        else:
+            fh = logging.FileHandler(log_file, encoding='utf-8')
+            fh.setLevel(logging.ERROR) 
+            fh.setFormatter(file_formatter)
+            logger.addHandler(fh)
+    except Exception as e:
+        print(f"[ERROR] 无法创建日志 Handler: {e}")
+
     
     return logger
 

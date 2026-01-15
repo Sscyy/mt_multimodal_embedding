@@ -23,16 +23,6 @@ def create_multimodal_dataloader(
     use_distributed=False,  # 是否使用分布式采样
     # use_main_picture_only=True
 ):
-    """
-    生成多模态 DataLoader
-    :param processor: transformers 的 AutoProcessor 实例
-    :param data_files: 数据文件路径
-    :param batch_size: 批大小
-    :param num_workers: DataLoader 的多进程数
-    :param shuffle: 是否打乱数据
-    :param dataset_name: 数据集名称(用于日志)
-    :return: PyTorch DataLoader
-    """
 
     logger.info(f"开始创建 {dataset_name} DataLoader")
     logger.info("数据加载配置:")
@@ -78,7 +68,16 @@ def create_multimodal_dataloader(
 
 # ===== 处理图片输入 =====
         messages_batch = []
+        text_truncation = []
         for text, image in zip(batch_texts, images):
+            
+            try:
+                text_tokens = processor.tokenizer(text,add_special_tokens=False,truncation=True,max_length=512,)
+                text = processor.tokenizer.decode(text_tokens['input_ids'], skip_special_tokens = True)
+            except:
+                text = text[:512] if len(text) > 512 else text
+            text_truncation.append(text)    
+
             messages = [
                 {
                     "role": "user",
@@ -111,12 +110,11 @@ def create_multimodal_dataloader(
 
 # ===== 处理文本输入 =====
         messages_batch_text = []
-        for text, image in zip(batch_texts, images):
+        for text in text_truncation:
             messages = [
                 {
                     "role": "user",
                     "content": [
-                        # {"type": "image","image": image},
                         {"type": "text", "text": text}
                     ]
                 }
@@ -124,15 +122,9 @@ def create_multimodal_dataloader(
             messages_batch_text.append(messages)
         
         texts = []
-        # image_inputs_list = []
         for messages in messages_batch_text:
-            # image_inputs, video_inputs = process_vision_info(messages)
-
             text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
             texts.append(text)
-
-            # image_inputs_list.append(image_inputs)
-
 
         # processor 处理
         inputs_text = processor(
@@ -206,7 +198,6 @@ def create_multimodal_dataloader(
             shuffle=(shuffle and sampler is None),  # 有 sampler 时不使用 shuffle
             collate_fn=lambda_collate,
             num_workers=num_workers,
-            pin_memory=True  # 加速 GPU 传输
         )
         logger.info(f"  ✓ {dataset_name} DataLoader: 总样本数={len(dataset):,}, Batch数={len(dataloader):,}, Workers={num_workers}")
 

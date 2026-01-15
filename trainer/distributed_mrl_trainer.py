@@ -3,11 +3,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
-from torch.distributed.fsdp import FullyShardedDataParallel as FSDP
 from tqdm import tqdm
 import os
-import json
-from datetime import datetime
 import logging
 import time
 
@@ -27,55 +24,22 @@ class DistributedMRLTrainer:
         evaluator=None,
         local_rank=None
     ):
-        """
-        初始化分布式训练器
 
-        Args:
-            model: Qwen3-VL 模型
-            train_dataloader: 训练数据加载器
-            eval_dataloader: 评估数据加载器
-            optimizer: 优化器
-            scheduler: 学习率调度器
-            config: 训练配置字典
-            evaluator: 评估器
-            local_rank: 本地 rank (可选)
-        """
-
-        # 配置
-        if dist.is_initialized():
-            print('现在是创建训练器环节，已经初始化过了')
-            self.local_rank = local_rank if local_rank is not None else int(os.environ.get("LOCAL_RANK", 0))
-            self.world_size = dist.get_world_size()
-            self.global_rank = dist.get_rank()
-        else:
-            print('现在是创建训练器环节，未初始化')
-            self.local_rank = 0
-            self.world_size = 1
-            self.global_rank = 0
-
-        # 设置设备
-        torch.cuda.set_device(local_rank)
-
-        # DDP
-        devices = set(param.device for param in model.parameters())
-        num_params = sum(p.numel() for p in model.parameters())
-        size_params = len(list(model.parameters()))
-        print(f"霍士杰 应用 DDP 包装 {self.world_size} {self.local_rank} {devices} {num_params} {size_params}")
-
+        self.local_rank = local_rank if local_rank is not None else int(os.environ.get("LOCAL_RANK", 0))
+        self.world_size = dist.get_world_size()
+        self.global_rank = dist.get_rank()
+        self.device = torch.device(f"cuda:{self.local_rank}")
+        
+        # 应用 DDP 包装
         if self.world_size > 1:
-            if self.is_main_process():
-                logger.info(f"应用 DDP 包装")
-            
+            logger.info(f"应用 DDP 包装 (rank={self.global_rank})")
             model = DDP(
                 model,
                 device_ids=[self.local_rank],
                 output_device=self.local_rank,
-                find_unused_parameters=config.get('find_unused_parameters', True),
-                broadcast_buffers=False,
             )
-            print('ddp done')
-            if self.is_main_process():
-                logger.info('model ddp done')
+            logger.info('ddp done !!!')
+    
 
         self.model = model
         self.train_dataloader = train_dataloader
@@ -101,72 +65,13 @@ class DistributedMRLTrainer:
 
         # 目录
         self.output_dir = config['output_dir']
-        self.log_dir = config['log_dir']
         os.makedirs(self.output_dir, exist_ok=True)
-        os.makedirs(self.log_dir, exist_ok=True)
-
-        self.log_file = os.path.join(
-            self.log_dir,
-            f'train_log_{datetime.now().strftime("%Y%m%d_%H%M%S")}_rank{self.global_rank}.jsonl'
-        )
 
         self.global_step = 0
-
-        # 日志
-        self.setup_logging()
-
-    def setup_distributed(self, local_rank=None):
-        """初始化分布式环境"""
-        if local_rank is not None:
-            os.environ["LOCAL_RANK"] = str(local_rank)
-
-        if dist.is_initialized():
-            return
-
-        if "RANK" in os.environ and "WORLD_SIZE" in os.environ:
-            # torchrun 启动
-            rank = int(os.environ["RANK"])
-            world_size = int(os.environ["WORLD_SIZE"])
-            local_rank = int(os.environ["LOCAL_RANK"])
-
-            # 初始化进程组
-            dist.init_process_group(
-                backend="nccl",  # GPU 使用 nccl
-                init_method="env://",
-                world_size=world_size,
-                rank=rank
-            )
-
-            # 设置随机种子
-            torch.manual_seed(42 + rank)
-
-            if rank == 0:
-                logger.info(f"[Rank {rank}] 分布式初始化完成: "
-                          f"world_size={world_size}, local_rank={local_rank}")
-
-    def get_local_rank(self):
-        """获取 local rank"""
-        if "LOCAL_RANK" in os.environ:
-            return int(os.environ["LOCAL_RANK"])
-        return 0
 
     def is_main_process(self):
         """判断是否为主进程"""
         return self.global_rank == 0
-
-    def setup_logging(self):
-        """配置日志"""
-        logger = logging.getLogger('training')
-        if logger.handlers:
-            return  
-        
-        if self.is_main_process():
-            logging.basicConfig(
-                level=logging.INFO,
-                format='%(asctime)s - %(levelname)s - %(message)s'
-            )
-        else:
-            logging.basicConfig(level=logging.WARNING)
 
     def extract_embedding(self, inputs):
         try:
@@ -191,15 +96,12 @@ class DistributedMRLTrainer:
             return pooled
 
         except torch.cuda.OutOfMemoryError as e:
-            # 记录错误信息（每个进程都记录自己的）
             logger.error(f"✗ [Rank {self.global_rank}] GPU 显存不足 (extract_embedding): {e}")
             logger.error(f"  当前显存: {torch.cuda.memory_allocated()/1024**3:.2f} GiB")
             logger.error(f"  已预留: {torch.cuda.memory_reserved()/1024**3:.2f} GiB")
-            # 直接抛出异常，让 DDP 自动处理进程退出
             raise
         except Exception as e:
-            if self.is_main_process():
-                logger.error(f"✗ extract_embedding 失败: {e}")
+            logger.error(f"✗ extract_embedding 失败: {e}")
             raise
 
     def mrl_contrastive_loss(self, image_embeddings, text_embeddings):
@@ -286,6 +188,9 @@ class DistributedMRLTrainer:
         if hasattr(self.train_dataloader.sampler, 'set_epoch'):
             self.train_dataloader.sampler.set_epoch(epoch)
 
+        if self.world_size > 1:
+            dist.barrier()
+
         epoch_metrics = {f'loss_{dim}': 0 for dim in self.nesting_dims}
         epoch_metrics['total_loss'] = 0
 
@@ -325,13 +230,18 @@ class DistributedMRLTrainer:
 
             # 定期评估 (仅主进程)
             if self.evaluator and self.eval_dataloader and self.eval_step_interval:
-                if self.global_step % self.eval_step_interval == 0:
+                if self.global_step % self.eval_step_interval == 0:       
                     if self.is_main_process():
                         try:
                             logger.info("")
                             logger.info(f"触发评估 (Step {self.global_step})")
 
                             self.model.eval()
+
+                            # 评估释放显存和共享内存
+                            torch.cuda.empty_cache()
+                            import gc
+                            gc.collect()
 
                             with torch.no_grad():
                                 eval_metrics = self.evaluator.evaluate(
@@ -342,18 +252,25 @@ class DistributedMRLTrainer:
                                 self.evaluator.log_metrics(eval_metrics, step=self.global_step)
 
                             torch.cuda.empty_cache()
+                            gc.collect()
+
+                            eval_status = 1  # 评估成功
+                            logger.info(f"✓ 评估完成 (Step {self.global_step})")
 
                         except Exception as e:
                             logger.error(f"✗ 评估失败 (Step {self.global_step}): {e}")
                             logger.error("继续训练...")
-                            self.model.train()
 
                         finally:
                             self.model.train()
 
                     # 同步所有进程
                     if self.world_size > 1:
-                        dist.barrier()
+                        try:
+                            dist.barrier()
+                        except Exception as e:
+                            logger.error(f"✗ [Rank {self.global_rank}] 评估后同步失败: {e}")
+                            raise
 
             # 保存模型 (仅主进程)
             if self.global_step % self.save_interval == 0:
@@ -363,7 +280,11 @@ class DistributedMRLTrainer:
 
                 # 同步所有进程
                 if self.world_size > 1:
-                    dist.barrier()
+                    try:
+                        dist.barrier()
+                    except Exception as e:
+                        logger.error(f"✗ [Rank {self.global_rank}] 保存后同步失败: {e}")
+                        raise
 
         # 计算平均指标
         epoch_time = time.time() - epoch_start_time
@@ -384,17 +305,19 @@ class DistributedMRLTrainer:
             logger.info(f"  平均总损失: {epoch_metrics['total_loss']/num_batches:.4f}")
 
     def train(self, num_epochs):
-        if self.is_main_process():
-            logger.info("="*80)
-            logger.info("开始分布式训练")
-            logger.info(f"  总 Epoch 数: {num_epochs}")
-            logger.info(f"  每 Epoch Batch 数: {len(self.train_dataloader)}")
-            logger.info(f"  总训练步数: {num_epochs * len(self.train_dataloader)}")
-            logger.info(f"  每设备 Batch Size: {self.config.get('train_batch_size', 8)}")
-            logger.info(f"  总样本数: {len(self.train_dataloader.dataset):,}")
-            logger.info(f"  World Size: {self.world_size}")
-            logger.info(f"  有效 Batch Size: {self.config.get('train_batch_size', 8) * self.world_size}")
-            logger.info("="*80)
+        logger.info("="*80)
+        logger.info("开始分布式训练")
+        logger.info(f"  总 Epoch 数: {num_epochs}")
+        logger.info(f"  每 Epoch Batch 数: {len(self.train_dataloader)}")
+        logger.info(f"  总训练步数: {num_epochs * len(self.train_dataloader)}")
+        logger.info(f"  每设备 Batch Size: {self.config.get('train_batch_size', 8)}")
+        logger.info(f"  总样本数: {len(self.train_dataloader.dataset):,}")
+        logger.info(f"  World Size: {self.world_size}")
+        logger.info(f"  有效 Batch Size: {self.config.get('train_batch_size', 8) * self.world_size}")
+        logger.info("="*80)
+
+        if self.world_size > 1:
+            dist.barrier()
 
         for epoch in range(num_epochs):
             self.train_epoch(epoch)
