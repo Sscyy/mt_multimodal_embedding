@@ -92,7 +92,7 @@ def main():
             batch_size=args.train_batch_size,
             num_workers=args.num_workers_train,
             file_type="parquet",
-            num_proc_map=8,
+            num_proc_map=16,
             shuffle=True,
             dataset_name="训练集",
             use_distributed=True
@@ -108,7 +108,7 @@ def main():
     eval_dataloader = None
     evaluator = None
     
-    if eval_files and is_main_process:
+    if eval_files:
         try:
             eval_dataloader = create_multimodal_dataloader(
                 processor=processor,
@@ -116,10 +116,11 @@ def main():
                 batch_size=args.test_batch_size,
                 num_workers=args.num_workers_test,
                 file_type="parquet",
-                num_proc_map=8,
+                num_proc_map=16,
                 shuffle=False,
                 dataset_name="评测集",
-                use_distributed=False
+                use_distributed=True,  # 使用 DDP 分片
+                max_samples=15000,
             )
   
             logger.info(f"✓ 评测集 DataLoader 创建完成")
@@ -140,7 +141,10 @@ def main():
     
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.01)
 
-    total_steps = len(train_dataloader) * args.num_epochs
+    # 计算总优化步数（考虑梯度累积）
+    num_update_steps_per_epoch = len(train_dataloader) // args.gradient_accumulation_steps
+    total_steps = num_update_steps_per_epoch * args.num_epochs
+
     scheduler = get_linear_schedule_with_warmup(
         optimizer,
         num_warmup_steps=args.warmup_steps,
@@ -157,11 +161,12 @@ def main():
 
     config = {
         'train_batch_size': args.train_batch_size,
+        'gradient_accumulation_steps': args.gradient_accumulation_steps,
         'nesting_dims': args.mrl_nesting_dims,
         'temperature': args.temperature,
         'log_interval': args.log_interval,
         'save_interval': args.save_interval,
-        'eval_interval': 0.1,
+        'eval_interval': 0.2,
         'mixed_precision': args.mixed_precision,
         'bf16': True,
         'max_grad_norm': 1.0,
@@ -184,12 +189,13 @@ def main():
     trainer = DistributedMRLTrainer(
         model=model,
         train_dataloader=train_dataloader,
-        eval_dataloader=eval_dataloader if is_main_process else None,
+        eval_dataloader=eval_dataloader,
         optimizer=optimizer,
         scheduler=scheduler,
         config=config,
-        evaluator=evaluator if is_main_process else None,
-        local_rank=local_rank
+        evaluator=evaluator,
+        local_rank=local_rank,
+        resume_from_checkpoint=args.resume_from_checkpoint
     )
 
 

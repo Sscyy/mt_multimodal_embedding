@@ -8,9 +8,11 @@ def parse_args():
     parser.add_argument("--eval_dataset", type=str, required=True, help="评测数据集路径")
     parser.add_argument("--output_dir", type=str, default="./output")
     parser.add_argument("--log_dir", type=str, default="./logs")
+    parser.add_argument("--resume_from_checkpoint", type=str, default=None, help="从检查点恢复训练")
     
     parser.add_argument("--num_epochs", type=int, default=3)
     parser.add_argument("--train_batch_size", type=int, default=8)
+    parser.add_argument("--gradient_accumulation_steps", type=int, default=1, help="梯度累积步数")
 
     parser.add_argument("--test_batch_size", type=int, default=200) 
     parser.add_argument("--num_workers_train", type=int, default=4)

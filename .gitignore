@@ -8,3 +8,5 @@ test.py
 script/train_deepspeed.sh
 trainer/deepspeed_mrl_trainer.py
 runners/run_mrl_deepspeed.py
+faiss_eval/
+*.log

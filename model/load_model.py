@@ -25,6 +25,13 @@ def load_qwen_vl_model(args):
         logger.error(f'模型加载失败：{e}')
         raise
 
+    if hasattr(args, 'use_gradient_checkpointing') and args.use_gradient_checkpointing:
+        model.config.use_cache = False
+        if hasattr(model, 'gradient_checkpointing_enable'):
+            model.gradient_checkpointing_enable()
+            logger.info("✓ 梯度检查点已启用")
+        else:
+            logger.warning("模型不支持梯度检查点")
 
     # --- 使用LoRA微调 ---
     peft_config = LoraConfig(
@@ -52,12 +59,6 @@ def load_qwen_vl_model(args):
     except Exception as e:
         logger.error(f"✗ LoRA 应用失败: {e}")
         raise
-
-    # 启用梯度检查点
-    # if hasattr(args, 'use_gradient_checkpointing') and args.use_gradient_checkpointing:
-    #     logger.info("启用梯度检查点 (Gradient Checkpointing)")
-    #     model.gradient_checkpointing_enable()
-    #     logger.info(" 梯度检查点已启用")
 
 
     if hasattr(args, 'print_model_param') and args.print_model_param:

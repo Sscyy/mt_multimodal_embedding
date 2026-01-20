@@ -21,6 +21,9 @@ def create_multimodal_dataloader(
     shuffle=True,
     dataset_name="Dataset",  # 用于日志输出
     use_distributed=False,  # 是否使用分布式采样
+    max_samples=None,  # 最大样本数，用于限制数据集大小
+    return_raw_data=False,  # 是否返回原始文本和图片路径
+    is_infer = False, # 推理时要把image和text合并到一起
     # use_main_picture_only=True
 ):
 
@@ -49,7 +52,7 @@ def create_multimodal_dataloader(
             "text": text
         }
 
-    def collate_fn(batch):
+    def collate_fn(batch, return_raw_data=False):
         batch_pics = [item["all_pictures"] for item in batch]
         batch_texts = [item["text"] for item in batch]
 
@@ -134,15 +137,22 @@ def create_multimodal_dataloader(
             padding=True
         )
 
-        return {'image_inputs':inputs_image,
+        result = {'image_inputs':inputs_image,
                 'text_inputs':inputs_text}
     
+        # 如果需要返回原始数据
+        if return_raw_data:
+            result['texts'] = batch_texts  # 原始文本列表
+            result['image_paths'] = [pics[0] if pics else None for pics in batch_pics]  # 主图路径列表
+
+        return result
+
     def map_fn(item):
         # 构造 all_pictures 字段（主图 + 副图）
         all_pictures = [item["picture"]] + item.get("other_pictures", [])
         # 批量转换路径
         all_pictures = [
-            getViewPath(item["item_id"], item["feed_dtype"], pic)
+            getViewPath(item["item_id"], "DEAL_GROUP", pic)
             for pic in all_pictures
         ]
         # 覆盖原字段
@@ -163,11 +173,16 @@ def create_multimodal_dataloader(
     dataset = load_dataset(file_type, data_files=data_files, split="train")
     dataset = dataset.map(map_fn, num_proc=num_proc_map)
     dataset = dataset.filter(filter_fn, num_proc=num_proc_map)
+
+    if max_samples is not None:
+        original_len = len(dataset)
+        dataset = dataset.select(range(min(max_samples, original_len)))
+
     dataset.set_transform(preprocess_fn)
 
-    # 封装 collate_fn 以传入 processor
+    # 封装 collate_fn 以传入 processor 和 return_raw_data
     def lambda_collate(batch):
-        return collate_fn(batch)
+        return collate_fn(batch, return_raw_data=return_raw_data)
 
     logger.info("创建 DataLoader...")
     try:
