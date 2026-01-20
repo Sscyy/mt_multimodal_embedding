@@ -7,14 +7,20 @@ from utils.logger import setup_logger
 import json
 
 
-def load_embeddings_cache(cache_dir):
-    """加载 embedding 缓存"""
+def load_embeddings_cache(cache_dir, mrl_dim=None):
+
     logger.info(f"加载 embeddings 缓存: {cache_dir}")
 
     if not os.path.exists(cache_dir):
         raise FileNotFoundError(f"缓存目录不存在: {cache_dir}")
 
-    emb_path = os.path.join(cache_dir, 'embeddings.npy')
+    # 根据 mrl_dim 确定文件名
+    if mrl_dim:
+        emb_path = os.path.join(cache_dir, f'embeddings_mrl_{mrl_dim}.npy')
+        print({mrl_dim})
+    else:
+        emb_path = os.path.join(cache_dir, 'embeddings.npy')
+
     samples_path = os.path.join(cache_dir, 'all_samples.json')
 
     if not os.path.exists(emb_path):
@@ -51,9 +57,9 @@ def retrieval_and_save(index, embeddings, all_samples, k_values=[5], output_file
     else:
         num_queries = min(num_queries, len(embeddings))
 
-    # 随机抽取查询样本的索引
-    query_indices = np.random.choice(len(embeddings), size=num_queries, replace=False)
-    logger.info(f"从 {len(embeddings)} 个样本中随机抽取 {num_queries} 个进行检索")
+    # 使用前 N 个样本，保证两次检索结果一致（便于对比）
+    query_indices = np.arange(num_queries)
+    logger.info(f"使用前 {num_queries} 个样本进行检索")
 
     results = []
 
@@ -118,6 +124,9 @@ def parse_args():
     parser.add_argument("--output_file", type=str, default="./faiss_eval/results/retrieval_results.json",
                        help="结果输出文件")
 
+    parser.add_argument("--mrl_dim", type=int, default=None,
+                       help="MRL 维度")
+
     parser.add_argument("--log_dir", type=str, default="./logs/retrieval")
 
     return parser.parse_args()
@@ -139,7 +148,7 @@ def main():
     logger.info("="*80)
 
     # 1. 加载 embeddings
-    embeddings, all_samples = load_embeddings_cache(args.cache_dir)
+    embeddings, all_samples = load_embeddings_cache(args.cache_dir, mrl_dim=args.mrl_dim)
 
     # 2. 构建 FAISS 索引
     logger.info("")

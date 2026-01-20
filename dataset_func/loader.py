@@ -8,6 +8,7 @@ import torch.distributed as dist
 from transformers import AutoProcessor
 import argparse
 from dataset_func.image_processor import getViewPath,existsImage
+from utils.func import menu_json_parse
 from qwen_vl_utils import process_vision_info
 logger = logging.getLogger('training')
 
@@ -157,7 +158,12 @@ def create_multimodal_dataloader(
         ]
         # 覆盖原字段
         item["all_pictures"] = all_pictures
-        text = f'{item["title"]} {item["description"]} {item["brand_name"]}'
+        description = item['description']
+        if description.startswith('[['):
+            parsed_desc = menu_json_parse(description)
+        if parsed_desc:
+            description = parsed_desc
+        text = f'{item["title"]} {description} {item["brand_name"]} {item["cate_name"]}'
         item['text'] = text
 
         return item
@@ -210,7 +216,7 @@ def create_multimodal_dataloader(
             dataset,
             batch_size=batch_size,
             sampler=sampler,
-            shuffle=(shuffle and sampler is None),  # 有 sampler 时不使用 shuffle
+            shuffle=(shuffle and sampler is None), 
             collate_fn=lambda_collate,
             num_workers=num_workers,
         )

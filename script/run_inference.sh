@@ -15,6 +15,7 @@ SKIP_BATCHES=750       # 15000/batch size
 BATCH_SIZE=20          # batch size
 NUM_WORKERS=10         # dataloader num_workers
 DEVICE="cuda"          # 推理设备（cuda/cpu）
+MRL_DIM=128             # MRL 维度（None 表示完整维度，64/128/256 等表示截断维度）
 
 # 缓存配置
 CACHE_DIR="./faiss_eval/embeddings_cache"  # Embedding 缓存目录
@@ -24,6 +25,7 @@ LOG_DIR="./logs/inference"
 
 echo "=========================================="
 echo "推理 - 提取 embeddings"
+echo "  MRL 维度: ${MRL_DIM:-完整维度}"
 echo "=========================================="
 
 python runners/run_inference.py \
@@ -37,7 +39,7 @@ python runners/run_inference.py \
     --num_workers $NUM_WORKERS \
     --device $DEVICE \
     --log_dir $LOG_DIR \
-    --raw_model
+    ${MRL_DIM:+--mrl_dim $MRL_DIM}
 
 # 检查推理是否成功
 if [ ! -d "$CACHE_DIR" ] || [ ! -f "$CACHE_DIR/meta_info.json" ]; then

@@ -94,10 +94,14 @@ def load_model(checkpoint_path, base_model_path, device='cuda', raw_model = Fals
     return model, processor, embedding_dim
 
 
-def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir, skip_batches=0, max_samples=None):
+def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir, skip_batches=0, max_samples=None, mrl_dim=None):
     """提取 embeddings 并保存到缓存"""
 
     logger.info("开始提取 embeddings...")
+    if mrl_dim:
+        print(f"  MRL 模式: 截断到 {mrl_dim} 维")
+    else:
+        print(f"  完整维度模式")
 
     all_embeddings = []
     all_samples = []
@@ -130,6 +134,11 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir, skip
 
         batch_size = image_emb.shape[0]
 
+        # MRL 截断（如果指定了 mrl_dim）
+        if mrl_dim is not None:
+            image_emb = image_emb[:, :mrl_dim]
+            text_emb = text_emb[:, :mrl_dim]
+
         combined_emb = torch.cat([image_emb, text_emb], dim=1)
 
         # L2 归一化（对 concat 后的向量）
@@ -156,15 +165,20 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir, skip
 
     logger.info(f"✓ 提取完成:")
     logger.info(f"  样本数: {len(all_embeddings)}")
-    logger.info(f"  Embedding 维度: {all_embeddings.shape[1] if len(all_embeddings) > 0 else 0} (concat后的维度)")
+    logger.info(f"  Embedding 维度: {all_embeddings.shape[1] if len(all_embeddings) > 0 else 0}")
+    print(f"  Embedding 维度: {all_embeddings.shape[1] if len(all_embeddings) > 0 else 0}")
+    if mrl_dim:
+        logger.info(f"  (MRL: {mrl_dim} x 2 = {mrl_dim * 2} 维)")
+    else:
+        logger.info(f"  (完整维度)")
 
     # 保存到缓存
-    save_embeddings_cache(all_embeddings, all_samples, cache_dir)
+    save_embeddings_cache(all_embeddings, all_samples, cache_dir, mrl_dim=mrl_dim)
 
     return all_embeddings, all_samples
 
 
-def save_embeddings_cache(embeddings, all_samples, cache_dir):
+def save_embeddings_cache(embeddings, all_samples, cache_dir, mrl_dim=None):
     """保存 embedding 缓存"""
     
     os.makedirs(cache_dir, exist_ok=True)
@@ -173,7 +187,12 @@ def save_embeddings_cache(embeddings, all_samples, cache_dir):
 
     # 保存单个 embedding 文件
     if len(embeddings) > 0:
-        np.save(os.path.join(cache_dir, 'embeddings_raw_model.npy'), embeddings)
+        # 文件名加上维度信息，方便区分
+        if mrl_dim:
+            emb_file = f'embeddings_mrl_{mrl_dim}.npy'
+        else:
+            emb_file = 'embeddings.npy'
+        np.save(os.path.join(cache_dir, emb_file), embeddings)
         logger.info(f"✓ Embeddings 已保存: {embeddings.shape}")
 
     # 保存样本数据
@@ -185,7 +204,8 @@ def save_embeddings_cache(embeddings, all_samples, cache_dir):
     meta_info = {
         'samples_count': len(all_samples),
         'embedding_dim': embeddings.shape[1] if len(embeddings) > 0 else 0,
-        'mode': 'concat',  # 标记是 concat 模式
+        'mode': 'concat',
+        'mrl_dim': mrl_dim,  # 记录 MRL 维度
     }
     with open(os.path.join(cache_dir, 'meta_info.json'), 'w', encoding='utf-8') as f:
         json.dump(meta_info, f, ensure_ascii=False, indent=2)
@@ -216,6 +236,8 @@ def parse_args():
                        help="最大样本数")
     parser.add_argument("--skip_batches", type=int, default=0,
                        help="跳过前 N 个 batch")
+    parser.add_argument("--mrl_dim", type=int, default=None,
+                       help="MRL 维度")
 
     # 计算配置
     parser.add_argument("--batch_size", type=int, default=8)
@@ -283,7 +305,8 @@ def main():
         dataloader,
         args.cache_dir,
         skip_batches=args.skip_batches,
-        max_samples=args.max_samples
+        max_samples=args.max_samples,
+        mrl_dim=args.mrl_dim
     )
 
     logger.info("")

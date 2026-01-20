@@ -7,17 +7,19 @@ export PYTHONPATH="${PROJECT_ROOT}:${PYTHONPATH}"
 CACHE_DIR="./faiss_eval/embeddings_cache"  # Embedding 缓存目录
 
 # 检索配置
-NUM_QUERIES=10        # 随机抽取的查询样本数
-K_VALUES=10            # Top-K 检索的 K 值
+NUM_QUERIES=10        # 查询样本数
+K_VALUES=10           # Top-K 检索的 K 值
+MRL_DIM=""             # MRL 维度（空字符串表示完整维度，64/128/256 等表示截断维度）
 
 # 输出文件配置
-OUTPUT_FILE="./faiss_eval/results/retrieval_results.json"
+OUTPUT_FILE="./faiss_eval/results/retrieval_results${MRL_DIM:+_$MRL_DIM}.json"
 
 # 日志配置
 LOG_DIR="./logs/retrieval"
 
 echo "=========================================="
 echo "步骤 2: 检索 - FAISS 检索"
+echo "  MRL 维度: ${MRL_DIM:-完整维度}"
 echo "=========================================="
 
 python runners/run_retrieval.py \
@@ -25,6 +27,7 @@ python runners/run_retrieval.py \
     --num_queries $NUM_QUERIES \
     --k_values $K_VALUES \
     --output_file $OUTPUT_FILE \
+    ${MRL_DIM:+--mrl_dim $MRL_DIM} \
     --log_dir $LOG_DIR
 
 # 检查检索是否成功

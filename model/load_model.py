@@ -1,7 +1,7 @@
 import torch
 import logging
 from transformers import Qwen3VLForConditionalGeneration, AutoProcessor
-from peft import LoraConfig, get_peft_model
+from peft import LoraConfig, get_peft_model, TaskType
 
 logger = logging.getLogger('training')
 
