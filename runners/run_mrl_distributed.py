@@ -11,6 +11,11 @@ from utils.logger import setup_logger, close_logger
 from evaluator.recall_evaluator import RecallEvaluator
 import datetime
 
+def get_model(args):
+
+def get_dataloader(args):
+    
+
 def main():
     args = parse_args()
 
@@ -52,7 +57,7 @@ def main():
         
         model, processor = load_qwen_vl_model(args)
         hidden_size = model.config.text_config.hidden_size
-        
+        args.local_rank = local_rank
         model.cuda(local_rank)
 
         print(f"模型初始化完成 模型所在设备是 {next(model.parameters()).device}")
