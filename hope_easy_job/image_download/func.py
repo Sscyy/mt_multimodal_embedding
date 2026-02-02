@@ -1,4 +1,3 @@
-from openai import OpenAI
 from glob import glob
 import pandas as pd
 import os
@@ -16,12 +15,10 @@ import base64
 import mimetypes
 import io
 import re
-import openai
 import sys
 import multiprocessing
 from tqdm.notebook import tqdm
 import json
-from openai import AsyncOpenAI
 import glob
 import random
 from jinja2 import Template
