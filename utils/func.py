@@ -1,6 +1,5 @@
 import json
 def menu_json_parse(description):
-    
     try:
         description = json.loads(description)[0]
          
@@ -47,4 +46,4 @@ def menu_json_parse(description):
             food_desc_list.append(res_str_)
             idx += 1
             
-    return '\n'.join(food_desc_list)
+    return ' '.join(food_desc_list)

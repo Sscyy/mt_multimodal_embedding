@@ -33,7 +33,10 @@ def parse_args():
     parser.add_argument("--use_gradient_checkpointing", action="store_true",help="启用梯度检查点")
 
     # 分布式训练参数
-    parser.add_argument("--local_rank", type=int,  help="local rank for distributed training")
-    parser.add_argument("--deepspeed_config", type=str, default="ds_config.json", help="DeepSpeed 配置文件路径")
+    # parser.add_argument("--local_rank", type=int, default=-1 ,help="local rank for distributed training")
+    # parser.add_argument("--gpu_count",type=int,default=1,help="")
+    # parser.add_argument('--dist_url', type=str, default="")
+
+    #parser.add_argument("--deepspeed_config", type=str, default="ds_config.json", help="DeepSpeed 配置文件路径")
 
     return parser.parse_args()

@@ -11,7 +11,63 @@ import time
 logger = logging.getLogger('training')
 
 # NCCL 超时配置（秒）
-NCCL_TIMEOUT_DEFAULT = 1800  
+#NCCL_TIMEOUT_DEFAULT = 1800  
+
+
+class AllGather(torch.autograd.Function):
+    """
+    All-gather with gradient back-propagation.
+    从所有 GPU 收集 tensor,并保持梯度流动。
+    """
+    @staticmethod
+    def forward(ctx, tensor):
+
+        if not dist.is_initialized() or dist.get_world_size() == 1:
+            return tensor
+
+        ctx.rank = dist.get_rank()
+        ctx.world_size = dist.get_world_size()
+
+        # 收集所有 GPU 的 tensor
+        gathered_tensors = [torch.zeros_like(tensor) for _ in range(ctx.world_size)]
+        dist.all_gather(gathered_tensors, tensor)
+
+        # 拼接成 [B * world_size, D]
+        gathered = torch.cat(gathered_tensors, dim=0)
+
+        return gathered
+
+    @staticmethod
+    def backward(ctx, grad_output):
+        """
+        Args:
+            grad_output: [B * world_size, D] 全局梯度
+        Returns:
+            grad_input: [B, D] 当前 GPU 的梯度
+        """
+        if not dist.is_initialized() or ctx.world_size == 1:
+            return grad_output
+
+        # 将全局梯度按 world_size 分割
+        grad_list = grad_output.chunk(ctx.world_size, dim=0)
+
+        # 只返回属于当前 rank 的梯度
+        grad_input = grad_list[ctx.rank].contiguous()
+
+        return grad_input
+
+
+def all_gather_with_grad(tensor):
+    """
+    对 tensor 执行 all_gather,并保持梯度回传。
+
+    Args:
+        tensor: [B, D] 本地 tensor
+    Returns:
+        gathered: [B * world_size, D] 全局 tensor
+    """
+    return AllGather.apply(tensor)
+
 
 class DistributedMRLTrainer:
     """分布式 MRL 对比学习训练器"""
@@ -53,7 +109,7 @@ class DistributedMRLTrainer:
         self.log_interval = config.get('log_interval', 10)
         self.save_interval = config.get('save_interval', 500)
         self.eval_interval = config.get('eval_interval', 0.1)
-        self.eval_step_interval = int(len(train_dataloader) * self.eval_interval) if self.eval_interval else None
+        self.eval_step_interval = int(len(train_dataloader) * self.eval_interval / self.gradient_accumulation_steps) 
 
         # 当前累积步数
         self.accumulation_step = 0
@@ -167,29 +223,48 @@ class DistributedMRLTrainer:
             raise
 
     def mrl_contrastive_loss(self, image_embeddings, text_embeddings):
-        """MRL 对比学习损失"""
+
         batch_size = image_embeddings.shape[0]
-        labels = torch.arange(batch_size, device=self.device)
+
+        # All-gather embeddings from all GPUs (带梯度)
+        if self.world_size > 1:
+            # 收集所有 GPU 的 embeddings: [B * world_size, D]
+            global_image_embeddings = all_gather_with_grad(image_embeddings)
+            global_text_embeddings = all_gather_with_grad(text_embeddings)
+
+            labels = torch.arange(batch_size, device=self.device) + self.global_rank * batch_size
+        else:
+            # 单卡情况,不需要 all-gather
+            global_image_embeddings = image_embeddings
+            global_text_embeddings = text_embeddings
+            labels = torch.arange(batch_size, device=self.device)
 
         total_loss = 0
         loss_dict = {}
 
         # 对每个嵌套维度计算损失
         for dim in self.nesting_dims:
-            # 切片
-            img_emb_d = image_embeddings[:, :dim]
-            txt_emb_d = text_embeddings[:, :dim]
+            img_emb_d = image_embeddings[:, :dim]  # [B, dim]
+            txt_emb_d = text_embeddings[:, :dim]   # [B, dim]
+
+            global_img_emb_d = global_image_embeddings[:, :dim]  # [B*world_size, dim]
+            global_txt_emb_d = global_text_embeddings[:, :dim]   # [B*world_size, dim]
 
             # 归一化
             img_emb_d = F.normalize(img_emb_d, p=2, dim=1)
             txt_emb_d = F.normalize(txt_emb_d, p=2, dim=1)
+            global_img_emb_d = F.normalize(global_img_emb_d, p=2, dim=1)
+            global_txt_emb_d = F.normalize(global_txt_emb_d, p=2, dim=1)
 
-            # 相似度矩阵
-            similarity = torch.matmul(img_emb_d, txt_emb_d.T) / self.temperature
+            # 相似度矩阵 (local query × global key)
+            # img_emb_d @ global_txt_emb_d.T: [B, dim] × [dim, B*world_size] = [B, B*world_size]
+            similarity_i2t = torch.matmul(img_emb_d, global_txt_emb_d.T) / self.temperature
+            similarity_t2i = torch.matmul(txt_emb_d, global_img_emb_d.T) / self.temperature
 
             # 对比学习损失
-            loss_i2t = F.cross_entropy(similarity, labels)
-            loss_t2i = F.cross_entropy(similarity.T, labels)
+            # labels: [B], 对应每个样本在全局 batch 中的正样本位置
+            loss_i2t = F.cross_entropy(similarity_i2t, labels)
+            loss_t2i = F.cross_entropy(similarity_t2i, labels)
             loss_d = (loss_i2t + loss_t2i) / 2.0
 
             # 累加
@@ -308,76 +383,78 @@ class DistributedMRLTrainer:
                     'loss': f"{loss_dict['total_loss']:.4f}",
                 })
 
+            # 只在真正更新参数时才评估
+            if should_update:
             # 记录日志 (仅主进程)
-            if self.global_step % self.log_interval == 0:
-                logger.info(f"Step {self.global_step}:")
-                logger.info(f"  总损失: {loss_dict['total_loss']:.4f}")
-                for dim in self.nesting_dims:
-                    logger.info(f"  {dim}维损失: {loss_dict[f'loss_{dim}']:.4f}")
-                logger.info(f"  学习率: {self.optimizer.param_groups[0]['lr']:.6f}")
-                logger.info(f"  Step 耗时: {step_time:.2f}s")
+                if self.global_step % self.log_interval == 0:
+                    logger.info(f"Step {self.global_step}:")
+                    logger.info(f"  总损失: {loss_dict['total_loss']:.4f}")
+                    for dim in self.nesting_dims:
+                        logger.info(f"  {dim}维损失: {loss_dict[f'loss_{dim}']:.4f}")
+                    logger.info(f"  学习率: {self.optimizer.param_groups[0]['lr']:.6f}")
+                    logger.info(f"  Step 耗时: {step_time:.2f}s")
 
             # 定期评估 (所有 rank 都执行)
-            if self.eval_step_interval and self.global_step % self.eval_step_interval == 0:
-                if self.evaluator is not None:
-                    try:
-                        if self.is_main_process():
-                            logger.info("")
-                            logger.info(f"触发评估 (Step {self.global_step})")
-
-                        self.model.eval()
-
-                        # 评估释放显存和共享内存
-                        torch.cuda.empty_cache()
-                        import gc
-                        gc.collect()
-
-                        # 所有 rank 都执行评估（DDP 自动分片数据）
-                        with torch.no_grad():
-                            local_stats = self.evaluator.evaluate_with_stats(
-                                self.get_unwrapped_model(self.model),
-                                self.eval_dataloader,
-                                self.device
-                            )
-
-                        torch.cuda.empty_cache()
-                        gc.collect()
-
-                        if self.world_size > 1:
-                            # 收集所有 rank 的统计数据
-                            all_stats = [None] * self.world_size
-                            dist.all_gather_object(all_stats, local_stats)
-
-                            # rank 0 计算平均结果
+                if self.eval_step_interval and self.global_step % self.eval_step_interval == 0:
+                    if self.evaluator is not None:
+                        try:
                             if self.is_main_process():
-                                avg_metrics = self.evaluator.aggregate_stats(all_stats)
-                                self.evaluator.log_metrics(avg_metrics, step=self.global_step)
-                                logger.info(f"✓ 评估完成 (Step {self.global_step})")
-                                logger.info(f"  已聚合 {self.world_size} 个 rank 的评估结果")
-                        else:
-                            # 单卡情况直接计算指标并记录
-                            eval_metrics = self.evaluator.evaluate(
-                                self.get_unwrapped_model(self.model),
-                                self.eval_dataloader,
-                                self.device
-                            )
-                            self.evaluator.log_metrics(eval_metrics, step=self.global_step)
-                            if self.is_main_process():
-                                logger.info(f"✓ 评估完成 (Step {self.global_step})")
+                                logger.info("")
+                                logger.info(f"触发评估 (Step {self.global_step})")
 
-                    except Exception as e:
-                        logger.error(f"✗ 评估失败 (Step {self.global_step}): {e}")
-                        logger.error("继续训练...")
+                            self.model.eval()
 
-                    finally:
-                        self.model.train()
+                            # 评估释放显存和共享内存
+                            torch.cuda.empty_cache()
+                            import gc
+                            gc.collect()
 
-                if self.world_size > 1:
-                    try:
-                        dist.barrier()
-                    except Exception as e:
-                        logger.error(f"✗ [Rank {self.global_rank}] 评估后同步失败: {e}")
-                        raise
+                            # 所有 rank 都执行评估（DDP 自动分片数据）
+                            with torch.no_grad():
+                                local_stats = self.evaluator.evaluate_with_stats(
+                                    self.get_unwrapped_model(self.model),
+                                    self.eval_dataloader,
+                                    self.device
+                                )
+
+                            torch.cuda.empty_cache()
+                            gc.collect()
+
+                            if self.world_size > 1:
+                                # 收集所有 rank 的统计数据
+                                all_stats = [None] * self.world_size
+                                dist.all_gather_object(all_stats, local_stats)
+
+                                # rank 0 计算平均结果
+                                if self.is_main_process():
+                                    avg_metrics = self.evaluator.aggregate_stats(all_stats)
+                                    self.evaluator.log_metrics(avg_metrics, step=self.global_step)
+                                    logger.info(f"✓ 评估完成 (Step {self.global_step})")
+                                    logger.info(f"  已聚合 {self.world_size} 个 rank 的评估结果")
+                            else:
+                                # 单卡情况直接计算指标并记录
+                                eval_metrics = self.evaluator.evaluate(
+                                    self.get_unwrapped_model(self.model),
+                                    self.eval_dataloader,
+                                    self.device
+                                )
+                                self.evaluator.log_metrics(eval_metrics, step=self.global_step)
+                                if self.is_main_process():
+                                    logger.info(f"✓ 评估完成 (Step {self.global_step})")
+
+                        except Exception as e:
+                            logger.error(f"✗ 评估失败 (Step {self.global_step}): {e}")
+                            logger.error("继续训练...")
+
+                        finally:
+                            self.model.train()
+
+                    if self.world_size > 1:
+                        try:
+                            dist.barrier()
+                        except Exception as e:
+                            logger.error(f"✗ [Rank {self.global_rank}] 评估后同步失败: {e}")
+                            raise
 
             # # 保存模型 (仅主进程)
             # if self.global_step % self.save_interval == 0:
@@ -396,6 +473,32 @@ class DistributedMRLTrainer:
             #         except Exception as e:
             #             logger.error(f"✗ [Rank {self.global_rank}] 保存模型后同步失败: {e}")
             #             raise
+        
+        # 处理 epoch 末尾的剩余梯度
+        if self.accumulation_step % self.gradient_accumulation_steps != 0:
+            remaining_batches = self.accumulation_step % self.gradient_accumulation_steps
+
+            logger.info(f"检测到 epoch 末尾有 {remaining_batches} 个未更新的累积梯度,执行更新...")
+
+            # 梯度裁剪
+            if self.config.get('max_grad_norm', None):
+                torch.nn.utils.clip_grad_norm_(
+                    self.model.parameters(),
+                    self.config['max_grad_norm']
+                )
+
+            # 执行优化器步骤
+            self.optimizer.step()
+            self.optimizer.zero_grad()
+
+            # 更新学习率调度器
+            if self.scheduler is not None:
+                self.scheduler.step()
+
+            # 增加 global_step
+            self.global_step += 1
+
+            logger.info(f"✓ 剩余梯度已更新 (新 Global Step: {self.global_step})")
 
         # 计算平均指标
         epoch_time = time.time() - epoch_start_time
@@ -461,7 +564,7 @@ class DistributedMRLTrainer:
         
         checkpoint_dir = os.path.join(
             self.output_dir,
-            f'checkpoint_v2_epoch{epoch+1}_step{self.global_step}'
+            f'checkpoint_v3_epoch{epoch+1}_step{self.global_step}'
         )
         os.makedirs(checkpoint_dir, exist_ok=True)
 

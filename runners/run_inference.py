@@ -48,7 +48,7 @@ class EmbeddingExtractor:
             else:
                 pooled = last_hidden_state.mean(dim=1)
 
-            pooled = F.normalize(pooled, p=2, dim=1)
+            # pooled = F.normalize(pooled, p=2, dim=1)
 
             return pooled
 

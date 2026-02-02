@@ -24,7 +24,6 @@ def create_multimodal_dataloader(
     use_distributed=False,  # 是否使用分布式采样
     max_samples=None,  # 最大样本数，用于限制数据集大小
     return_raw_data=False,  # 是否返回原始文本和图片路径
-    is_infer = False, # 推理时要把image和text合并到一起
     # use_main_picture_only=True
 ):
 
@@ -33,7 +32,6 @@ def create_multimodal_dataloader(
     # 处理单文件或多文件的日志输出
     if isinstance(data_files, list):
         logger.info(f"  - 数据文件数量: {len(data_files)}")
-        logger.info(f"  - 数据文件列表: {data_files}")
     else:
         logger.info(f"  - 数据文件: {data_files}")
     logger.info(f"  - 文件类型: {file_type}")
@@ -70,29 +68,41 @@ def create_multimodal_dataloader(
         #     # 如果模型支持多图，可以直接传递 images
         #     flat_images = images  # 注意：processor是否支持多张图片输入
 
-# ===== 处理图片输入 =====
+
         messages_batch = []
-        text_truncation = []
+        messages_batch_text = []
         for text, image in zip(batch_texts, images):
             
             try:
-                text_tokens = processor.tokenizer(text,add_special_tokens=False,truncation=True,max_length=512,)
+                text_tokens = processor.tokenizer(text,add_special_tokens=False,truncation=True,max_length=256,)
                 text = processor.tokenizer.decode(text_tokens['input_ids'], skip_special_tokens = True)
             except:
-                text = text[:512] if len(text) > 512 else text
-            text_truncation.append(text)    
+                text = text[:256] if len(text) > 256 else text
+            
+
+            messages_text = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": text}
+                    ]
+                }
+            ]
+            messages_batch_text.append(messages_text)
+
+
 
             messages = [
                 {
                     "role": "user",
                     "content": [
-                        {"type": "image","image": image},
-                        # {"type": "text", "text": text}
+                        {"type": "image","image": image}
                     ]
                 }
             ]
             messages_batch.append(messages)
-        
+            
+    # ===== 处理图片输入 =====
         texts = []
         image_inputs_list = []
         for messages in messages_batch:
@@ -113,18 +123,6 @@ def create_multimodal_dataloader(
         )
 
 # ===== 处理文本输入 =====
-        messages_batch_text = []
-        for text in text_truncation:
-            messages = [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "text", "text": text}
-                    ]
-                }
-            ]
-            messages_batch_text.append(messages)
-        
         texts = []
         for messages in messages_batch_text:
             text = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
@@ -150,19 +148,21 @@ def create_multimodal_dataloader(
 
     def map_fn(item):
         # 构造 all_pictures 字段（主图 + 副图）
-        all_pictures = [item["picture"]] + item.get("other_pictures", [])
+        picture = item['picture']
+        all_pictures = [picture] # + item.get("other_pictures", [])
         # 批量转换路径
         all_pictures = [
             getViewPath(item["item_id"], "DEAL_GROUP", pic)
             for pic in all_pictures
         ]
-        # 覆盖原字段
         item["all_pictures"] = all_pictures
-        description = item['description']
+
+        # 处理文本
+        description = item.get('description', '')
         if description.startswith('[['):
             parsed_desc = menu_json_parse(description)
-        if parsed_desc:
-            description = parsed_desc
+            description = parsed_desc if parsed_desc else description
+        # text要再加上feed_dtype和bu_name
         text = f'{item["title"]} {description} {item["brand_name"]} {item["cate_name"]}'
         item['text'] = text
 
@@ -171,14 +171,24 @@ def create_multimodal_dataloader(
     
     def filter_fn(item):
         all_pictures = item["all_pictures"]
-        # 只要有一张图片存在就保留
         return any(existsImage(pic) == 1 for pic in all_pictures)
 
 
     # 加载数据集
-    dataset = load_dataset(file_type, data_files=data_files, split="train")
-    dataset = dataset.map(map_fn, num_proc=num_proc_map)
-    dataset = dataset.filter(filter_fn, num_proc=num_proc_map)
+    def get_processed_dataset(file_type, data_files, num_proc_map):
+        dataset = load_dataset(file_type, data_files=data_files, split="train")
+        dataset = dataset.map(map_fn, num_proc=num_proc_map)
+        dataset = dataset.filter(filter_fn, num_proc=num_proc_map) 
+        return dataset
+
+    if dist.is_initialized() and dist.get_rank() == 0:
+        get_processed_dataset(file_type, data_files, num_proc_map)
+
+    if dist.is_initialized():
+        dist.barrier()
+    
+    dataset = get_processed_dataset(file_type, data_files, num_proc_map)
+
 
     if max_samples is not None:
         original_len = len(dataset)

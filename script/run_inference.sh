@@ -2,7 +2,7 @@
 # 推理脚本：提取 embeddings
 
 # 配置参数
-CHECKPOINT_PATH="./output/mrl_distributed/checkpoint_epoch2_step13746"
+CHECKPOINT_PATH="./output/mrl_distributed/checkpoint_v3_epoch1_step7278"
 BASE_MODEL_PATH="/home/hadoop-ba-dealrank/dolphinfs_hdd_hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-VL-2B-Instruct"
 DATA="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/test_10w/20260109/*.parquet"
 
@@ -15,10 +15,10 @@ SKIP_BATCHES=750       # 15000/batch size
 BATCH_SIZE=20          # batch size
 NUM_WORKERS=10         # dataloader num_workers
 DEVICE="cuda"          # 推理设备（cuda/cpu）
-MRL_DIM=128             # MRL 维度（None 表示完整维度，64/128/256 等表示截断维度）
+MRL_DIM=64             # MRL 维度（None 表示完整维度，64/128/256 等表示截断维度）
 
 # 缓存配置
-CACHE_DIR="./faiss_eval/embeddings_cache"  # Embedding 缓存目录
+CACHE_DIR="./faiss_eval/embeddings_cache/v3"  # Embedding 缓存目录
 
 # 日志配置
 LOG_DIR="./logs/inference"
