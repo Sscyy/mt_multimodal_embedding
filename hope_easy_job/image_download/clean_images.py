@@ -1,6 +1,3 @@
-"""
-清理错误的图片 (feed_dtype != 'DEAL_GROUP' 但已下载的)
-"""
 import os
 from concurrent.futures import ThreadPoolExecutor
 from func import read_parquet_file, getViewPath, existsImage
@@ -14,10 +11,7 @@ def chunks(lst, n):
         yield lst[i:i + n]
 
 def clean_wrong_images(data):
-    """
-    清理错误的图片 (feed_dtype != 'DEAL_GROUP' 但图片已存在)
-    返回: 是否删除成功 (1 = 删除, 0 = 未删除)
-    """
+
     picture = data.get("picture", "")
     feed_dtype = data.get('feed_dtype', "")
 
@@ -29,6 +23,9 @@ def clean_wrong_images(data):
         return 0
 
     item_id = str(data.get("item_id", "")) if feed_dtype != 'POI_WAIMAI' else str(data.get("poi_id", ""))
+    if len(item_id) == 0:
+        return 0
+    
     image_path = getViewPath(item_id, 'DEAL_GROUP', picture)
 
     # 如果图片存在则删除
@@ -55,13 +52,13 @@ if __name__ == "__main__":
 
     for file_group in tqdm(chunks(file_list, 10), desc="处理文件批次", total=(len(file_list) + 9) // 10):
         batch_datas = []
-        for f in file_group:
+        for f in tqdm(file_group,desc="读取文件", leave=False):
             batch_datas.extend(read_parquet_file(f))
 
         current_len = len(batch_datas)
 
         # 使用线程池并行处理 - 清理错误图片
-        with ThreadPoolExecutor(max_workers=200) as executor:
+        with ThreadPoolExecutor(max_workers=120) as executor:
             delete_results = list(tqdm(
                 executor.map(clean_wrong_images, batch_datas),
                 total=len(batch_datas),
