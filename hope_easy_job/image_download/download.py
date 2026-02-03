@@ -25,7 +25,7 @@ def process_sample(data):
         return (True, False)  # 处理了但失败（空图片）
     
     # 下载图片
-    ret = downloadImage(item_id, "DEAL_GROUP", picture)
+    ret = downloadImage(item_id, feed_dtype, picture)
     if ret != 1:
         print(f"pic_url err: {item_id}")
         return (True, False)  # 处理了但失败
