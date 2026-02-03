@@ -35,26 +35,26 @@ def process_sample(data):
 total_empty_count = 0
 total_processed = 0
 
-for file_group in chunks(file_list, 10):
-
-    batch_datas = []
-    for f in file_group:
-        batch_datas.extend(read_parquet_file(f))
+with ThreadPoolExecutor(max_workers=50) as executor:
     
-    print(f"本批次处理 {len(file_group)} 个文件，共 {len(batch_datas)} 条记录...")
+    for file_group in chunks(file_list, 10):
+        batch_datas = []
+        for f in file_group:
+            batch_datas.extend(read_parquet_file(f))
 
-    with ThreadPoolExecutor(max_workers=50) as executor:
+        print(f"本批次处理 {len(file_group)} 个文件，共 {len(batch_datas)} 条记录...")
+    
         results = list(executor.map(process_sample, batch_datas))
     
-    # 统计：只统计处理过的数据（POI_HOTEL2）
-    processed_results = [r for r in results if r[0]]  # 只保留处理过的
-    batch_success = sum(1 for _, success in processed_results if success)
-    batch_failed = len(processed_results) - batch_success
+        # 统计：只统计处理过的数据（POI_HOTEL2）
+        processed_results = [r for r in results if r[0]]  # 只保留处理过的
+        batch_success = sum(1 for _, success in processed_results if success)
+        batch_failed = len(processed_results) - batch_success
     
-    total_empty_count += batch_failed
-    total_processed += len(processed_results)
+        total_empty_count += batch_failed
+        total_processed += len(processed_results)
 
-    print(f"--> 本批次处理 {len(processed_results)} 张（POI_HOTEL2）：成功 {batch_success} 张，失败 {batch_failed} 张")
-    print(f"    累计处理 {total_processed} 张，失败 {total_empty_count} 张\n")
+        print(f"--> 本批次处理 {len(processed_results)} 张（POI_HOTEL2）：成功 {batch_success} 张，失败 {batch_failed} 张")
+        print(f"    累计处理 {total_processed} 张，失败 {total_empty_count} 张\n")
 
 print(f"\n最终统计：总处理 {total_processed} 张（POI_HOTEL2），失败 {total_empty_count} 张，成功 {total_processed - total_empty_count} 张。")
