@@ -4,7 +4,7 @@ import os
 import logging
 from PIL import Image
 import requests
-from requests.adapters import Retry
+from requests.adapters import Retry, HTTPAdapter
 from io import BytesIO
 import pickle
 from concurrent.futures import ThreadPoolExecutor
@@ -70,7 +70,7 @@ def getViewPath(pk,product_type,url):
         
     crop_file_name = f"{pk}_{file_id}.jpg"
     view_path = f"{local_path_preffix}/picture/guess_cover_image/{product_type}/{hash_code_val}"
-    #os.makedirs(view_path, exist_ok=True)
+    os.makedirs(view_path, exist_ok=True)
     view_file = f"{view_path}/{crop_file_name}"
     
     return view_file
