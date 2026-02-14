@@ -14,21 +14,16 @@ export HF_HOME="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan
 export HF_DATASETS_CACHE="${HF_HOME}/datasets"
 export HF_MODULES_CACHE="${HF_HOME}/modules"
 
-# echo "HuggingFace 缓存:"
-# echo "  HF_HOME: ${HF_HOME} (剩余: $(df -h ${HF_HOME} 2>/dev/null | awk 'NR==2 {print $4}' || echo '0'))"
-# echo "  DATASETS: ${HF_DATASETS_CACHE} (剩余: $(df -h ${HF_DATASETS_CACHE} 2>/dev/null | awk 'NR==2 {print $4}' || echo '0'))"
-
 
 
 MODEL_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-VL-2B-Instruct"
 
-TRAIN_DATASET_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/train_3000w/20260125/"
-EVAL_DATASET_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/test_10w/20260109/"
+TRAIN_DATASET_PATH='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/train_sample/20260128/'
+EVAL_DATASET_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/eval_sample/"
 
 OUTPUT_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/output/mrl_distributed"
 LOG_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/logs/mrl_distributed"
 
-pip3 install --upgrade pip -i https://pip.sankuai.com/simple
 pip3 install -r requirements.txt -i https://pip.sankuai.com/simple
 
 # --- 分布式环境配置 (核心修改) ---
@@ -61,17 +56,17 @@ $LAUNCH_CMD -m runners.run_mrl_distributed \
     --output_dir "${OUTPUT_DIR}" \
     --log_dir "${LOG_DIR}" \
     --num_epochs 1 \
-    --train_batch_size 60 \
+    --train_batch_size 128 \
     --test_batch_size 200 \
     --num_workers_train 16 \
     --num_workers_test 8 \
     --learning_rate 1e-4 \
-    --warmup_steps 150 \
+    --warmup_steps 3000 \
     --gradient_accumulation_steps 3 \
-    --mrl_nesting_dims 32 64 128 256 512 2048 \
-    --temperature 0.07 \
+    --mrl_nesting_dims 16 32 64 128 512 2048 \
+    --temperature 0.09 \
     --log_interval 100 \
-    --save_interval 500 \
+    --save_interval 1000 \
     --mixed_precision \
     --use_gradient_checkpointing
 

@@ -10,11 +10,13 @@ import argparse
 from dataset_func.image_processor import getViewPath,existsImage
 from utils.func import menu_json_parse
 from qwen_vl_utils import process_vision_info
+import math
+import os
 logger = logging.getLogger('training')
 
 def create_multimodal_dataloader(
     processor,
-    data_files,
+    data_files, 
     batch_size=8,
     num_workers=8,
     file_type="parquet",
@@ -148,30 +150,72 @@ def create_multimodal_dataloader(
 
     def map_fn(item):
         # 构造 all_pictures 字段（主图 + 副图）
-        picture = item['picture']
+        picture = item.get('picture')
+        # 检查 picture 是否为 None 或空
+        if not picture:
+            item["has_valid_id"] = False
+            item["all_pictures"] = []
+            item["text"] = ""
+            return item
         all_pictures = [picture] # + item.get("other_pictures", [])
-        # 批量转换路径
+        feed_dtype = item['feed_dtype']
+
+        if feed_dtype != "POI_WAIMAI":
+            item_id = item['item_id']
+            item["has_valid_id"] = True  
+        else:
+            item_id = item['poi_id']
+            if item_id is None or math.isnan(float(item_id)):
+                item["has_valid_id"] = False
+                item["all_pictures"] = []  
+                item["text"] = ""  
+                return item
+            item["has_valid_id"] = True
+            item_id = int(float(item_id))
+
         all_pictures = [
-            getViewPath(item["item_id"], "DEAL_GROUP", pic)
+            getViewPath(item_id, feed_dtype, pic)
             for pic in all_pictures
         ]
         item["all_pictures"] = all_pictures
 
         # 处理文本
+        title = item.get('title', '')
+        cate_name = item.get('cate_name', '')
+        brand_name = item.get('brand_name', '')
+
+        # 过滤掉 title、cate_name、brand_name 都为空的情况
+        if not (title.strip() or cate_name.strip() or brand_name.strip()):
+            item["has_valid_id"] = False
+            item["all_pictures"] = []
+            item["text"] = ""
+            return item
+
         description = item.get('description', '')
         if description.startswith('[['):
             parsed_desc = menu_json_parse(description)
             description = parsed_desc if parsed_desc else description
         # text要再加上feed_dtype和bu_name
-        text = f'{item["title"]} {description} {item["brand_name"]} {item["cate_name"]}'
+        text = f'{title} {cate_name} {brand_name} {description}'
         item['text'] = text
 
         return item
 
     
     def filter_fn(item):
+        if not item.get("has_valid_id", True):
+            return False
+        
+        # 检查是否有有效的图片路径（过滤掉 None）
         all_pictures = item["all_pictures"]
-        return any(existsImage(pic) == 1 for pic in all_pictures)
+        for pic in all_pictures:
+            if not pic or not os.path.exists(pic):
+                continue
+            # 使用文件大小判断图片是否有效（更快）
+            file_size = os.path.getsize(pic)
+            if file_size > 100:  
+                return True
+        return False
 
 
     # 加载数据集
@@ -226,9 +270,10 @@ def create_multimodal_dataloader(
             dataset,
             batch_size=batch_size,
             sampler=sampler,
-            shuffle=(shuffle and sampler is None), 
+            shuffle=(shuffle and sampler is None),
             collate_fn=lambda_collate,
             num_workers=num_workers,
+            drop_last=True,
         )
         logger.info(f"  ✓ {dataset_name} DataLoader: 总样本数={len(dataset):,}, Batch数={len(dataloader):,}, Workers={num_workers}")
 

@@ -25,18 +25,10 @@ def load_qwen_vl_model(args):
         logger.error(f'模型加载失败：{e}')
         raise
 
-    if hasattr(args, 'use_gradient_checkpointing') and args.use_gradient_checkpointing:
-        model.config.use_cache = False
-        if hasattr(model, 'gradient_checkpointing_enable'):
-            model.gradient_checkpointing_enable()
-            logger.info("✓ 梯度检查点已启用")
-        else:
-            logger.warning("模型不支持梯度检查点")
-
     # --- 使用LoRA微调 ---
     peft_config = LoraConfig(
-        r=16,
-        lora_alpha=32,
+        r=64,
+        lora_alpha=128,
         target_modules=["q_proj", "v_proj", "k_proj", "o_proj", 'gate_proj', 'up_proj', 'down_proj'],
         lora_dropout=0.05,
         bias="none",
@@ -45,6 +37,15 @@ def load_qwen_vl_model(args):
 
     try:
         model = get_peft_model(model, peft_config)
+
+        # ✓ 启用梯度检查点
+        if hasattr(args, 'use_gradient_checkpointing') and args.use_gradient_checkpointing:
+            model.config.use_cache = False
+            if hasattr(model, 'gradient_checkpointing_enable'):
+                model.gradient_checkpointing_enable()
+                logger.info("✓ 梯度检查点已启用")
+
+        model.enable_input_require_grads()
 
         # 计算参数统计
         trainable_params = sum(p.numel() for p in model.parameters() if p.requires_grad)
@@ -59,7 +60,6 @@ def load_qwen_vl_model(args):
     except Exception as e:
         logger.error(f"✗ LoRA 应用失败: {e}")
         raise
-
 
     if hasattr(args, 'print_model_param') and args.print_model_param:
         model.print_trainable_parameters()

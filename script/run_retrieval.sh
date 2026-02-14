@@ -12,7 +12,7 @@ K_VALUES=10           # Top-K 检索的 K 值
 MRL_DIM=64             # MRL 维度（空字符串表示完整维度，64/128/256 等表示截断维度）
 
 # 输出文件配置
-OUTPUT_FILE="./faiss_eval/results/v3/retrieval_results${MRL_DIM:+_$MRL_DIM}.json"
+OUTPUT_FILE="./faiss_eval/results/retrieval_results${MRL_DIM:+_$MRL_DIM}.json"
 
 # 日志配置
 LOG_DIR="./logs/retrieval"

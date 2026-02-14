@@ -7,8 +7,8 @@ usergroup = hadoop-ba-dealrank
 queue = root.zw05_training_cluster.hadoop-recsys.serving
 
 [roles]
-workers = 2
-worker.memory = 702400
+workers = 6
+worker.memory = 780000
 worker.vcore = 120
 worker.gcores80g = 8
 worker.script = sh hope_easy_job/hope_train.sh
@@ -20,7 +20,8 @@ afo.app.am.resource.mb = 4096
 with.tensor.board = false
 
 [docker]
-afo.docker.image.name = registry-offlinebiz.sankuai.com/custom_prod/com.sankuai.data.hadoop.gpu/ba-dealrank/training_cuda11.8.0_python3.10_mtokenizer_c55d87dd:v1.1.1
+afo.docker.image.name = registry-offlinebiz.sankuai.com/custom_prod/com.sankuai.data.hadoop.gpu/hmart-waimaiad/training_cuda12.6_py310_glic2.32_torch2.8.0_fla2.8.3_re_vllm0.10.2_sglang_0.4.10_stable_fbe6cb8c:v2.0.0
+#registry-offlinebiz.sankuai.com/custom_prod/com.sankuai.data.hadoop.gpu/ba-dealrank/training_cuda11.8.0_python3.10_mtokenizer_c55d87dd:v1.1.1
 
 afo.docker.rw.volume.paths = /mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank:/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank
 

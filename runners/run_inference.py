@@ -10,6 +10,7 @@ from peft import PeftModel
 from utils.logger import setup_logger
 import json
 from dataset_func.loader import create_multimodal_dataloader
+import torch.distributed as dist
 
 
 class EmbeddingExtractor:
@@ -52,7 +53,8 @@ class EmbeddingExtractor:
 
             return pooled
 
-def load_model(checkpoint_path, base_model_path, device='cuda', raw_model = False):
+
+def load_model(checkpoint_path, base_model_path, device='cuda', raw_model=False):
 
     logger.info(f"基础模型路径: {base_model_path}")
     logger.info(f"检查点路径: {checkpoint_path}")
@@ -94,22 +96,26 @@ def load_model(checkpoint_path, base_model_path, device='cuda', raw_model = Fals
     return model, processor, embedding_dim
 
 
-def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir, skip_batches=0, max_samples=None, mrl_dim=None):
-    """提取 embeddings 并保存到缓存"""
+def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir, skip_batches=0, max_samples=None, mrl_dim=None,
+                                 is_distributed=False, global_rank=0, world_size=1):
+    
 
-    logger.info("开始提取 embeddings...")
-    if mrl_dim:
-        print(f"  MRL 模式: 截断到 {mrl_dim} 维")
-    else:
-        print(f"  完整维度模式")
+    if global_rank == 0:
+        logger.info("开始提取 embeddings...")
+        if mrl_dim:
+            print(f"  MRL 模式: 截断到 {mrl_dim} 维")
+        else:
+            print(f"  完整维度模式")
+        if is_distributed:
+            print(f"  分布式模式: 使用 {world_size} 张 GPU")
 
     all_embeddings = []
     all_samples = []
 
     sample_count = 0
-    for batch_idx, batch in enumerate(tqdm(dataloader, desc="提取 embeddings")):
+    for batch_idx, batch in enumerate(tqdm(dataloader, desc="提取 embeddings", disable=(global_rank != 0))):
 
-        if batch_idx == skip_batches:
+        if batch_idx == skip_batches and global_rank == 0:
             logger.info(f"第一个 batch 的 keys: {list(batch.keys())}")
     
         # 跳过前 N 个 batch
@@ -118,14 +124,16 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir, skip
 
         # 检查是否达到 max_samples
         if max_samples and sample_count >= max_samples:
-            logger.info(f"已达到最大样本数 {max_samples}，停止提取")
+            if global_rank == 0:
+                logger.info(f"已达到最大样本数 {max_samples}，停止提取")
             break
 
         image_inputs = batch.get('image_inputs')
         text_inputs = batch.get('text_inputs')
 
         if image_inputs is None or text_inputs is None:
-            logger.warning(f"Batch {batch_idx}: 缺少 image_inputs 或 text_inputs，跳过")
+            if global_rank == 0:
+                logger.warning(f"Batch {batch_idx}: 缺少 image_inputs 或 text_inputs，跳过")
             continue
 
         # 分别提取图片和文本的 embedding
@@ -160,20 +168,53 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir, skip
 
         sample_count += batch_size
 
-
     all_embeddings = np.vstack(all_embeddings) if all_embeddings else np.array([])
 
-    logger.info(f"✓ 提取完成:")
-    logger.info(f"  样本数: {len(all_embeddings)}")
-    logger.info(f"  Embedding 维度: {all_embeddings.shape[1] if len(all_embeddings) > 0 else 0}")
-    print(f"  Embedding 维度: {all_embeddings.shape[1] if len(all_embeddings) > 0 else 0}")
-    if mrl_dim:
-        logger.info(f"  (MRL: {mrl_dim} x 2 = {mrl_dim * 2} 维)")
-    else:
-        logger.info(f"  (完整维度)")
+    if global_rank == 0:
+        logger.info(f"✓ GPU{global_rank} 提取完成: {len(all_embeddings)} 个样本")
 
-    # 保存到缓存
-    save_embeddings_cache(all_embeddings, all_samples, cache_dir, mrl_dim=mrl_dim)
+    # 在分布式模式下，汇聚所有 GPU 的数据到主进程
+    if is_distributed:
+        all_embeddings_list = [None] * world_size
+        all_samples_list = [None] * world_size
+
+        dist.gather_object(all_embeddings, all_embeddings_list if global_rank == 0 else None, dst=0)
+        dist.gather_object(all_samples, all_samples_list if global_rank == 0 else None, dst=0)
+
+        if global_rank == 0:
+            # 合并来自所有 GPU 的数据
+            combined_embeddings = []
+            combined_samples = []
+            sample_offset = 0
+
+            for gpu_id, (embs, samples) in enumerate(zip(all_embeddings_list, all_samples_list)):
+                if len(embs) > 0:
+                    combined_embeddings.append(embs)
+
+                # 更新样本的 index
+                for sample in samples:
+                    sample['index'] = sample_offset
+                    sample['gpu_id'] = gpu_id  # 记录来自哪张 GPU
+                    combined_samples.append(sample)
+                    sample_offset += 1
+
+            all_embeddings = np.vstack(combined_embeddings) if combined_embeddings else np.array([])
+            all_samples = combined_samples
+
+            logger.info(f"✓ 所有 GPU 数据汇聚完成")
+
+    # 只在主进程保存
+    if global_rank == 0:
+        logger.info(f"✓ 提取完成:")
+        logger.info(f"  总样本数: {len(all_embeddings)}")
+        logger.info(f"  Embedding 维度: {all_embeddings.shape[1] if len(all_embeddings) > 0 else 0}")
+        if mrl_dim:
+            logger.info(f"  (MRL: {mrl_dim} x 2 = {mrl_dim * 2} 维)")
+        else:
+            logger.info(f"  (完整维度)")
+
+        # 保存到缓存
+        save_embeddings_cache(all_embeddings, all_samples, cache_dir, mrl_dim=mrl_dim)
 
     return all_embeddings, all_samples
 
@@ -248,7 +289,7 @@ def parse_args():
     # 日志配置
     parser.add_argument("--log_dir", type=str, default="./logs/inference")
 
-    parser.add_argument("--raw_model",action="store_true")
+    parser.add_argument("--raw_model", action="store_true")
 
     return parser.parse_args()
 
@@ -256,7 +297,29 @@ def parse_args():
 def main():
     args = parse_args()
 
-    # 设置日志
+    # ✓ 判断是否启用分布式（只有 world_size > 1 时才真正启用）
+    rank_env = int(os.environ.get('RANK', -1))
+    world_size_env = int(os.environ.get('WORLD_SIZE', 1))
+
+    # 只有当真正有多张卡时，才启用分布式
+    is_distributed = (rank_env != -1) and (world_size_env > 1)
+    print(f'是否启动分布式：{is_distributed}')
+
+    if is_distributed:
+        dist.init_process_group(backend='nccl')
+        global_rank = dist.get_rank()
+        local_rank = int(os.environ.get('LOCAL_RANK', 0))
+        world_size = dist.get_world_size()
+        torch.cuda.set_device(local_rank)  # ✓ 用 local_rank，而不是 global_rank
+        device = f'cuda:{local_rank}'
+    
+    else:
+        global_rank = 0
+        local_rank = 0
+        world_size = 1
+        device = args.device
+
+    # 设置日志 (只在主进程输出)
     global logger
     logger = setup_logger(
         log_dir=args.log_dir,
@@ -264,25 +327,36 @@ def main():
         exp_name='extract-embeddings'
     )
 
-    logger.info("="*80)
-    logger.info("推理任务：提取 embeddings")
-    logger.info("="*80)
+    if global_rank == 0:
+        logger.info("="*80)
+        logger.info("推理任务：提取 embeddings")
+        logger.info("="*80)
 
     # 1. 加载模型
     model, processor, embedding_dim = load_model(
         args.checkpoint_path,
         args.base_model_path,
-        device=args.device,
+        device=device,
         raw_model=args.raw_model
     )
 
     # 2. 创建 embedding 提取器
-    embedding_extractor = EmbeddingExtractor(model, processor, device=args.device)
+    embedding_extractor = EmbeddingExtractor(model, processor, device=device)
 
-    # 3. 加载数据
-    data_files = glob.glob(args.data)
-    if not data_files:
-        raise ValueError(f"未找到数据: {args.data}")
+    # 3. 加载数据 (只在主进程读取文件列表，然后广播给其他进程)
+    if global_rank == 0:
+        data_files = sorted(glob.glob(args.data))
+        if not data_files:
+            raise ValueError(f"未找到数据: {args.data}")
+        logger.info(f"找到 {len(data_files)} 个数据文件")
+    else:
+        data_files = None
+
+    # 广播数据文件列表
+    if is_distributed:
+        data_files = [data_files] if global_rank == 0 else [None]
+        dist.broadcast_object_list(data_files, src=0)
+        data_files = data_files[0]
 
     dataloader = create_multimodal_dataloader(
         processor=processor,
@@ -293,11 +367,12 @@ def main():
         num_proc_map=32,
         shuffle=False,
         dataset_name="数据集",
-        use_distributed=False,
+        use_distributed=is_distributed,  # 启用分布式数据加载
         return_raw_data=True  # 返回原始文本和图片路径
     )
 
-    logger.info(f"✓ DataLoader 创建完成")
+    if global_rank == 0:
+        logger.info(f"✓ DataLoader 创建完成")
 
     # 4. 提取 embeddings 并保存
     extract_and_save_embeddings(
@@ -306,16 +381,24 @@ def main():
         args.cache_dir,
         skip_batches=args.skip_batches,
         max_samples=args.max_samples,
-        mrl_dim=args.mrl_dim
+        mrl_dim=args.mrl_dim,
+        is_distributed=is_distributed,
+        global_rank=global_rank,
+        world_size=world_size
     )
 
-    logger.info("")
-    logger.info("="*80)
-    logger.info("✓ 推理完成！")
-    logger.info(f"Embedding 缓存已保存到: {args.cache_dir}")
-    logger.info(f"下一步：运行检索脚本")
-    logger.info(f"  python faiss_eval/run_retrieval.py --cache_dir {args.cache_dir}")
-    logger.info("="*80)
+    if global_rank == 0:
+        logger.info("")
+        logger.info("="*80)
+        logger.info("✓ 推理完成！")
+        logger.info(f"Embedding 缓存已保存到: {args.cache_dir}")
+        logger.info(f"下一步：运行检索脚本")
+        logger.info(f"  python faiss_eval/run_retrieval.py --cache_dir {args.cache_dir}")
+        logger.info("="*80)
+
+    # 清理分布式环境
+    if is_distributed:
+        dist.destroy_process_group()
 
 
 if __name__ == "__main__":

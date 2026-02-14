@@ -10,6 +10,9 @@ def parse_args():
     parser.add_argument("--log_dir", type=str, default="./logs")
     parser.add_argument("--resume_from_checkpoint", type=str, default=None, help="从检查点恢复训练")
     
+    # 随机数种子
+    # parser.add_argument("--seed", type=int, default=42, help="随机数种子")
+
     parser.add_argument("--num_epochs", type=int, default=3)
     parser.add_argument("--train_batch_size", type=int, default=8)
     parser.add_argument("--gradient_accumulation_steps", type=int, default=1, help="梯度累积步数")

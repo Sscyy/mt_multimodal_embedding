@@ -8,6 +8,7 @@ from runners.param import parse_args
 import os
 import glob
 from utils.logger import setup_logger, close_logger
+from utils.func import setup_seed
 from evaluator.recall_evaluator import RecallEvaluator
 from datetime import timedelta
 
@@ -123,7 +124,7 @@ def main():
     if world_size > 1:
         print(f"[Rank {global_rank}] 初始化分布式 (device: cuda:{local_rank})...")
         dist.init_process_group(backend="nccl",
-                                timeout=timedelta(minutes=60), 
+                                timeout=timedelta(minutes=600), 
                                 #init_method="env://"
                                 )
         print(f"[Rank {global_rank}] ✓ 分布式初始化完成")
@@ -140,6 +141,9 @@ def main():
         batch_size=args.train_batch_size,
         learning_rate=args.learning_rate
     )
+
+    # set_seed(args.seed)
+    
     logger.info("="*80)
     logger.info("分布式训练配置")
     logger.info(f"  World Size: {world_size}")
