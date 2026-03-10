@@ -126,7 +126,7 @@ def urlReplace(url):
     return url
 
 def retryDownload(session,url):
-    retry_download = 15
+    retry_download = 10
     retry_times = 0
     img_data = None
 

@@ -5,3 +5,6 @@ __pycache__/
 gpu_continue.py
 test.ipynb
 test2.py
+faiss_eval/
+output/
+exp/results/

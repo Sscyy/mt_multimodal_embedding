@@ -5,11 +5,11 @@ from tqdm import tqdm
 import math
 from functools import partial
 
-dir_path = '/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/train_sample/20260128'
+dir_path = '/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/deal_group_data/20260302'
 file_list = sorted([os.path.join(dir_path, f) for f in os.listdir(dir_path) if f.endswith('.parquet')])
 
 # 【优化】定义要处理的所有 feed_dtype 类型
-FEED_TYPES_TO_PROCESS = [ 'POI_LVYOU' , 'SKU_LINGSHOU', 'DEAL_GROUP']
+FEED_TYPES_TO_PROCESS = ['DEAL_GROUP']
 
 def chunks(lst, n):
     for i in range(0, len(lst), n):
@@ -49,7 +49,7 @@ global_total_success = 0
 global_total_failed = 0
 
 # 计算总批次数
-total_batches = (len(file_list) + 9) // 10
+total_batches = len(file_list)
     
 # 【优化】外层循环：依次处理每个 feed_dtype
 for feed_type_idx, target_feed_dtype in enumerate(FEED_TYPES_TO_PROCESS, start=1):
@@ -64,7 +64,7 @@ for feed_type_idx, target_feed_dtype in enumerate(FEED_TYPES_TO_PROCESS, start=1
     
     with ThreadPoolExecutor(max_workers=60) as executor:
     
-        for batch_idx, file_group in enumerate(tqdm(chunks(file_list, 10), total=total_batches, desc=f"文件批次({target_feed_dtype})"), start=1):
+        for batch_idx, file_group in enumerate(tqdm(chunks(file_list, 1), total=total_batches, desc=f"文件批次({target_feed_dtype})"), start=1):
             
             batch_datas = []
             for f in tqdm(file_group, desc="读取数据", leave=False):

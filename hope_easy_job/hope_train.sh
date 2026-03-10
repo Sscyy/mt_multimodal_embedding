@@ -19,7 +19,7 @@ export HF_MODULES_CACHE="${HF_HOME}/modules"
 MODEL_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-VL-2B-Instruct"
 
 TRAIN_DATASET_PATH='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/train_sample/20260128/'
-EVAL_DATASET_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/eval_sample/"
+EVAL_DATASET_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/eval_sample"
 
 OUTPUT_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/output/mrl_distributed"
 LOG_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/logs/mrl_distributed"
@@ -60,7 +60,7 @@ $LAUNCH_CMD -m runners.run_mrl_distributed \
     --test_batch_size 200 \
     --num_workers_train 16 \
     --num_workers_test 8 \
-    --learning_rate 1e-4 \
+    --learning_rate 2e-4 \
     --warmup_steps 3000 \
     --gradient_accumulation_steps 3 \
     --mrl_nesting_dims 16 32 64 128 512 2048 \

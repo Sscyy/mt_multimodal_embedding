@@ -10,3 +10,7 @@ trainer/deepspeed_mrl_trainer.py
 runners/run_mrl_deepspeed.py
 faiss_eval/
 *.log
+hope_gpu_continue/
+exp/
+.ipynb_checkpoints/
+script/resume_train.sh

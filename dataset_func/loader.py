@@ -50,12 +50,16 @@ def create_multimodal_dataloader(
         text = item['text']
         return {
             "all_pictures": all_pictures,
-            "text": text
+            "text": text,
+            "item_id": item.get('item_id'),
+            "feed_dtype": item.get('feed_dtype'),
         }
 
     def collate_fn(batch, return_raw_data=False):
         batch_pics = [item["all_pictures"] for item in batch]
         batch_texts = [item["text"] for item in batch]
+        batch_item_id = [item["item_id"] for item in batch]
+        batch_feed_dtype = [item["feed_dtype"] for item in batch]
 
         # 加载图片
         images = []
@@ -145,6 +149,8 @@ def create_multimodal_dataloader(
         if return_raw_data:
             result['texts'] = batch_texts  # 原始文本列表
             result['image_paths'] = [pics[0] if pics else None for pics in batch_pics]  # 主图路径列表
+            result['item_id'] = batch_item_id
+            result['feed_dtype'] = batch_feed_dtype
 
         return result
 
@@ -206,16 +212,21 @@ def create_multimodal_dataloader(
         if not item.get("has_valid_id", True):
             return False
         
-        # 检查是否有有效的图片路径（过滤掉 None）
-        all_pictures = item["all_pictures"]
-        for pic in all_pictures:
-            if not pic or not os.path.exists(pic):
-                continue
-            # 使用文件大小判断图片是否有效（更快）
-            file_size = os.path.getsize(pic)
-            if file_size > 100:  
-                return True
-        return False
+        pic = item["all_pictures"][0]  # 只有一张图片
+        if not pic or not os.path.exists(pic):
+            return False
+
+        if os.path.getsize(pic) <= 100:
+            return False
+
+        try:
+            with Image.open(pic) as img:
+                img.verify()  # 验证完整性
+            with Image.open(pic) as img:
+                img.convert('RGB')
+            return True
+        except Exception:
+            return False
 
 
     # 加载数据集
@@ -232,7 +243,7 @@ def create_multimodal_dataloader(
         dist.barrier()
     
     dataset = get_processed_dataset(file_type, data_files, num_proc_map)
-
+    
 
     if max_samples is not None:
         original_len = len(dataset)
@@ -273,7 +284,7 @@ def create_multimodal_dataloader(
             shuffle=(shuffle and sampler is None),
             collate_fn=lambda_collate,
             num_workers=num_workers,
-            drop_last=True,
+            #drop_last=True,
         )
         logger.info(f"  ✓ {dataset_name} DataLoader: 总样本数={len(dataset):,}, Batch数={len(dataloader):,}, Workers={num_workers}")
 

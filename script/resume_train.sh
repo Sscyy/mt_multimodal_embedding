@@ -1,8 +1,5 @@
 #!/bin/bash
 
-# 使用方法: bash script/resume_train.sh <checkpoint_dir>
-# 例子: bash script/resume_train.sh ./output/mrl_distributed/checkpoint_epoch1_step1000
-
 set -e
 
 if [ $# -eq 0 ]; then
@@ -60,11 +57,6 @@ export OMP_NUM_THREADS=15
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 
-echo ""
-echo "╔════════════════════════════════════════════════════════════════════════╗"
-echo "║                     🔄 断点续训 - 恢复训练                             ║"
-echo "╚════════════════════════════════════════════════════════════════════════╝"
-echo ""
 
 # 获取检查点中的 epoch 和 step 信息
 if [ -f "$CHECKPOINT_DIR/training_state.pt" ]; then
@@ -73,12 +65,6 @@ if [ -f "$CHECKPOINT_DIR/training_state.pt" ]; then
 else
     echo "⚠️  检查点缺少 training_state.pt，仅加载模型权重"
 fi
-
-echo ""
-echo "╔════════════════════════════════════════════════════════════════════════╗"
-echo "║                         开始恢复训练                                  ║"
-echo "╚════════════════════════════════════════════════════════════════════════╝"
-echo ""
 
 # ============ 启动训练 ============
 torchrun \
@@ -105,13 +91,3 @@ torchrun \
     --save_interval 500 \
     --mixed_precision \
     --use_gradient_checkpointing
-
-echo ""
-echo "╔════════════════════════════════════════════════════════════════════════╗"
-echo "║                       🎉 恢复训练完成！                                ║"
-echo "╚════════════════════════════════════════════════════════════════════════╝"
-echo ""
-echo "📂 输出位置:"
-echo "  模型保存: ${OUTPUT_DIR}"
-echo "  日志保存: ${LOG_DIR}"
-echo ""

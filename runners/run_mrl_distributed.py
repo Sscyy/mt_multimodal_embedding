@@ -14,7 +14,6 @@ from datetime import timedelta
 
 def get_model(args, local_rank, logger, is_main_process):
     try:
-
         logger.info("加载模型...")
 
         model, processor = load_qwen_vl_model(args)
@@ -111,6 +110,8 @@ def get_dataloader(args, processor, is_main_process, logger):
 
 def main():
     args = parse_args()
+
+    setup_seed(42)
     
     print(f"Debug: LOCAL_RANK={os.environ.get('LOCAL_RANK')}")
 
@@ -124,7 +125,7 @@ def main():
     if world_size > 1:
         print(f"[Rank {global_rank}] 初始化分布式 (device: cuda:{local_rank})...")
         dist.init_process_group(backend="nccl",
-                                timeout=timedelta(minutes=600), 
+                                timeout=timedelta(minutes=1200), 
                                 #init_method="env://"
                                 )
         print(f"[Rank {global_rank}] ✓ 分布式初始化完成")
@@ -142,7 +143,6 @@ def main():
         learning_rate=args.learning_rate
     )
 
-    # set_seed(args.seed)
     
     logger.info("="*80)
     logger.info("分布式训练配置")
