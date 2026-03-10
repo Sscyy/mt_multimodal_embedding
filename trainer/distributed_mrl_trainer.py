@@ -85,15 +85,6 @@ def all_gather_with_grad(tensor):
 
 
 class DistributedMRLTrainer:
-    """
-    分布式 MRL 对比学习训练器，支持梯度缓存（GradCache）。
-
-    GradCache 工作原理（扩大有效 batch size 版本）：
-      - 普通模式：每个 mini-batch 独立计算对比损失并更新参数
-      - GradCache 模式：累积 gc_num_steps 个 mini-batch 的 embedding，
-        拼成一个大 batch 再计算对比损失，实现等效 batch_size = train_batch_size * gc_num_steps
-        而峰值显存只需一个 mini-batch 的激活值。
-    """
 
     def __init__(
         self,
@@ -130,10 +121,6 @@ class DistributedMRLTrainer:
         self.save_interval = config.get('save_interval', 500)
         self.eval_interval = config.get('eval_interval', 0.1)
 
-        # 梯度缓存（GradCache）配置
-        # gc_num_steps: 累积多少个 mini-batch 再做一次对比 loss 计算和参数更新
-        #   - None 或 1：不使用 GradCache，每个 mini-batch 独立训练
-        #   - N > 1：累积 N 个 mini-batch 的 embedding，合成 N 倍大的有效 batch
         self.gc_num_steps = config.get('gc_num_steps', None)
         self.use_grad_cache = self.gc_num_steps is not None and self.gc_num_steps > 1
         if self.use_grad_cache:
@@ -142,10 +129,6 @@ class DistributedMRLTrainer:
             logger.info(f"  有效 batch size: {effective_bs} "
                         f"(= {config.get('train_batch_size', 8)} × {self.gc_num_steps} steps × {self.world_size} GPUs)")
 
-        # global_step 代表「优化器更新次数」（即完成一次完整对比 loss 计算的次数）
-        # 普通模式下：每个 mini-batch 对应一个 global_step
-        # GradCache 模式下：每 gc_num_steps 个 mini-batch 对应一个 global_step
-        # eval_step_interval 和 save_interval 都以 global_step 为单位
         num_optimizer_steps_per_epoch = (
             len(train_dataloader) // self.gc_num_steps
             if self.use_grad_cache
@@ -185,7 +168,6 @@ class DistributedMRLTrainer:
         return self.global_rank == 0
 
     def _load_checkpoint(self, checkpoint_path):
-        """从检查点加载训练状态和模型权重"""
         if not os.path.exists(checkpoint_path):
             raise FileNotFoundError(f"检查点路径不存在: {checkpoint_path}")
 
@@ -234,10 +216,6 @@ class DistributedMRLTrainer:
             logger.error(f"✗ 加载检查点失败: {e}")
             raise
 
-    # ------------------------------------------------------------------
-    # 工具方法
-    # ------------------------------------------------------------------
-
     def _forward_no_grad(self, inputs):
         inputs = {k: v.to(self.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
         with torch.no_grad():
@@ -266,13 +244,7 @@ class DistributedMRLTrainer:
         return pooled
 
     def _forward_with_grad(self, inputs, cached_grad):
-        """
-        GradCache 阶段三：重新前向（保留计算图），用缓存的梯度种子反向传播到模型参数。
 
-        Args:
-            inputs: 一个 mini-batch 的 inputs dict
-            cached_grad: 对应这个 mini-batch 的 embedding 梯度，shape [B, D]
-        """
         inputs = {k: v.to(self.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
         if self.mixed_precision:
             with torch.amp.autocast(device_type='cuda', dtype=self.autocast_dtype):
@@ -328,16 +300,11 @@ class DistributedMRLTrainer:
             logger.error(f"✗ extract_embedding 失败: {e}")
             raise
 
-    # ------------------------------------------------------------------
-    # 损失计算（支持普通模式和 GradCache 模式）
-    # ------------------------------------------------------------------
-
     def mrl_contrastive_loss(self, image_embeddings, text_embeddings):
         batch_size = image_embeddings.shape[0]
 
         # All-gather embeddings from all GPUs (带梯度)
         if self.world_size > 1:
-            # 调试：打印 shape 信息，帮助排查卡死问题
             if self.global_step < 5 or self.global_step % 500 == 0:
                 print(f"[Rank {self.global_rank}] Step {self.global_step} all_gather前: "
                            f"image_emb shape={image_embeddings.shape}, "
@@ -349,7 +316,6 @@ class DistributedMRLTrainer:
 
             labels = torch.arange(batch_size, device=self.device) + self.global_rank * batch_size
         else:
-            # 单卡情况,不需要 all-gather
             global_image_embeddings = image_embeddings
             global_text_embeddings = text_embeddings
             labels = torch.arange(batch_size, device=self.device)
@@ -390,12 +356,8 @@ class DistributedMRLTrainer:
 
         return total_loss, loss_dict
 
-    # ------------------------------------------------------------------
-    # 训练步骤
-    # ------------------------------------------------------------------
 
     def train_step(self, batch):
-        """普通训练步骤（无梯度缓存）：每个 mini-batch 独立计算对比损失"""
         try:
             image_inputs = batch['image_inputs']
             text_inputs = batch['text_inputs']
@@ -463,30 +425,22 @@ class DistributedMRLTrainer:
             image_embeddings = torch.cat(image_emb_list, dim=0)
             text_embeddings  = torch.cat(text_emb_list,  dim=0)
 
-            # 确保所有 rank 完成阶段一
             if self.world_size > 1:
                 dist.barrier()
 
-            # ── 阶段二：用大 batch 计算对比损失，backward 到 embedding ─────
-            # 此时 image_embeddings/text_embeddings 是叶子节点
-            # backward 后 .grad 即为每个样本 embedding 的梯度种子
             loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
             loss.backward()
 
-            # 按 mini-batch 大小切出每个 mini-batch 对应的梯度种子
-            # image_embeddings.grad: [B * gc_num_steps, D] → 每段长度 B
             mini_batch_size = image_emb_list[0].shape[0]
             image_grad_list = image_embeddings.grad.split(mini_batch_size, dim=0)
             text_grad_list  = text_embeddings.grad.split(mini_batch_size,  dim=0)
 
-            # ── 阶段三：逐 mini-batch 重新前向 + backward 到模型参数 ───────
             for img_inputs, img_grad in zip(image_inputs_list, image_grad_list):
                 self._forward_with_grad(img_inputs, img_grad)
 
             for txt_inputs, txt_grad in zip(text_inputs_list, text_grad_list):
                 self._forward_with_grad(txt_inputs, txt_grad)
 
-            # ── 梯度裁剪 + 参数更新 ─────────────────────────────────────────
             if self.config.get('max_grad_norm', None):
                 torch.nn.utils.clip_grad_norm_(
                     self.model.parameters(),
@@ -530,13 +484,11 @@ class DistributedMRLTrainer:
             pbar = self.train_dataloader
 
         if self.use_grad_cache:
-            # ── GradCache 模式：以 gc_num_steps 个 mini-batch 为一组处理 ──
             gc_n = self.gc_num_steps
-            pending_batches = []   # 待累积的 mini-batch 缓冲区
+            pending_batches = []   
 
             for batch_idx, batch in enumerate(pbar):
 
-                # 断点续传：跳过已处理的 mini-batch
                 batches_processed_in_current_epoch = (
                     self.total_batches_processed - epoch * len(self.train_dataloader)
                 )
@@ -550,7 +502,6 @@ class DistributedMRLTrainer:
                 if len(pending_batches) < gc_n:
                     continue
 
-                # ── 凑满 gc_num_steps 个 mini-batch，执行一次完整训练 ──────
                 step_start_time = time.time()
                 loss_dict = self.train_step_grad_cache(pending_batches)
                 step_time = time.time() - step_start_time
@@ -604,7 +555,6 @@ class DistributedMRLTrainer:
                     logger.info(f"  Step 耗时: {step_time:.2f}s")
 
         else:
-            # ── 普通模式：每个 mini-batch 独立训练 ─────────────────────────
             for batch_idx, batch in enumerate(pbar):
 
                 batches_processed_in_current_epoch = (
@@ -667,12 +617,8 @@ class DistributedMRLTrainer:
         logger.info(f"  吞吐量: {len(self.train_dataloader.dataset)/epoch_time:.2f} samples/s")
         logger.info(f"  平均总损失: {avg_loss:.4f}")
 
-    # ------------------------------------------------------------------
-    # 评估与保存（提取为独立方法，供两种训练模式复用）
-    # ------------------------------------------------------------------
 
     def _run_eval(self):
-        """在所有 rank 上执行评估，rank 0 汇总结果"""
         if self.evaluator is None:
             return
 
@@ -730,7 +676,6 @@ class DistributedMRLTrainer:
                 raise
 
     def _save_checkpoint_with_sync(self, epoch, batch_idx):
-        """保存检查点（主进程执行），所有进程同步等待"""
         if self.is_main_process():
             logger.info(f"保存模型检查点 (Step {self.global_step})...")
             try:

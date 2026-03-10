@@ -22,7 +22,7 @@ pip3 install -r requirements.txt -i https://pip.sankuai.com/simple
 export NCCL_IB_DISABLE=0  # 启用 InfiniBand
 export NCCL_DEBUG=WARN
 export NCCL_TIMEOUT=3600
-# 建议增加网卡配置，防止走错网卡 (通常 eth0 或 bond0，视集群而定，不写通常也能自动识别)
+
 # export NCCL_SOCKET_IFNAME=eth0
 
 export OMP_NUM_THREADS=15

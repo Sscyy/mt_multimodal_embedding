@@ -244,7 +244,7 @@ def main():
         logger.info("推理任务：提取 embeddings")
         logger.info("="*80)
 
-    # 1. 加载模型
+
     model, processor, embedding_dim = load_model(
         args.checkpoint_path,
         args.base_model_path,
@@ -252,7 +252,7 @@ def main():
         raw_model=args.raw_model
     )
 
-    # 2. 创建 embedding 提取器
+
     embedding_extractor = EmbeddingExtractor(model, processor, device=device)
 
     data_files = glob.glob(args.data)
@@ -275,7 +275,6 @@ def main():
     if global_rank == 0:
         logger.info(f"✓ DataLoader 创建完成")
 
-    # 3. 边推理边保存（每 flush_interval 个 batch 落盘，避免 CPU 内存 OOM）
     mrl_dims = args.mrl_dims
 
     extract_and_save_embeddings(

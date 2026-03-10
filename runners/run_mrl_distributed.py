@@ -115,7 +115,7 @@ def main():
     
     print(f"Debug: LOCAL_RANK={os.environ.get('LOCAL_RANK')}")
 
-    # ============ 分布式初始化 ============
+    #  分布式初始化 
     local_rank = int(os.environ.get("LOCAL_RANK", 0))
     global_rank = int(os.environ.get("RANK", 0))
     world_size = int(os.environ.get("WORLD_SIZE", 1))
@@ -133,7 +133,7 @@ def main():
 
     is_main_process = (global_rank == 0)
 
-    # ============ 设置日志 ============
+    # 设置日志
 
     logger = setup_logger(
         log_dir=args.log_dir,
