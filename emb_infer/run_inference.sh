@@ -31,7 +31,6 @@ export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 DEVICE="cuda"
 
 CACHE_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/faiss_eval/eval_results"
-LOG_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/logs/inference"
 
 LAUNCH_CMD=$(python3 "${PROJECT_ROOT}/hope_easy_job/hope_torch_distributed_launch.py")
 
@@ -42,12 +41,4 @@ $LAUNCH_CMD -m runners.run_inference \
     --cache_dir $CACHE_DIR \
     --batch_size 128 \
     --num_workers 16 \
-    --device $DEVICE \
-    --log_dir $LOG_DIR \
-    --mrl_dims 16 32 64 128 512
-
-
-echo ""
-echo "✓ 推理完成！Embeddings 已保存到: $CACHE_DIR"
-echo ""
-
+    --device $DEVICE
