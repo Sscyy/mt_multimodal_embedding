@@ -7,11 +7,11 @@ usergroup = hadoop-ba-dealrank
 queue = root.zw05_training_cluster.hadoop-recsys.serving
 
 [roles]
-workers = 4
+workers = 1
 worker.memory = 820000
 worker.vcore = 120
 worker.gcores80g = 8
-worker.script = sh run_inference.sh
+worker.script = sh emb_infer/run_inference.sh
 
 [am]
 afo.app.am.resource.mb = 4096

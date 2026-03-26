@@ -4,12 +4,10 @@ import os
 import logging
 from PIL import Image
 import requests
-from requests.adapters import Retry, HTTPAdapter
 from io import BytesIO
 import pickle
 from concurrent.futures import ThreadPoolExecutor
 import datetime
-from py4j.java_gateway import java_import
 from datetime import datetime, timedelta
 import base64
 import mimetypes

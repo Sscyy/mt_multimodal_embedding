@@ -6,3 +6,7 @@ peft==0.18
 accelerate==1.12.0
 qwen-vl-utils==0.0.14
 datasets==4.4.2
+pyarrow
+Pillow
+pandas
+requests

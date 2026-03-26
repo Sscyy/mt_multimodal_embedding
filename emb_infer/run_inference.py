@@ -60,14 +60,12 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         # ── 文本输入（content，截断到 256 token） ──
         truncated_contents = []
         for text in batch_contents:
-            try:
-                tokens = processor.tokenizer(
-                    text, add_special_tokens=False, truncation=True, max_length=256
-                )
-                text = processor.tokenizer.decode(tokens["input_ids"], skip_special_tokens=True)
-            except Exception:
-                text = text[:256] if len(text) > 256 else text
-            truncated_contents.append(text)
+            tokens = processor.tokenizer(
+                text, add_special_tokens=False, truncation=True, max_length=256
+            )
+            truncated_contents.append(
+                processor.tokenizer.decode(tokens["input_ids"], skip_special_tokens=True)
+            )
 
         messages_text = []
         for text in truncated_contents:
@@ -154,7 +152,7 @@ def load_model(checkpoint_path, base_model_path, device='cuda', raw_model=False)
 
     base_model = Qwen3VLForConditionalGeneration.from_pretrained(
         base_model_path,
-        dtype=torch.bfloat16
+        torch_dtype=torch.bfloat16
     )
 
     if raw_model:
@@ -220,10 +218,6 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
     for batch_idx, batch in enumerate(tqdm(dataloader, desc=f"[Rank {global_rank}] 提取", disable=(global_rank != 0))):
         image_inputs = batch.get('image_inputs')
         text_inputs  = batch.get('text_inputs')
-
-        if image_inputs is None or text_inputs is None:
-            print(f"[Rank {global_rank}] Batch {batch_idx}: 缺少输入，跳过")
-            continue
 
         image_emb = embedding_extractor.extract_embedding(image_inputs)  # [B, hidden_size]
         text_emb  = embedding_extractor.extract_embedding(text_inputs)   # [B, hidden_size]
