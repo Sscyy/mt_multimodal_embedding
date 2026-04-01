@@ -14,10 +14,10 @@ export HF_DATASETS_CACHE="${HF_HOME}/datasets"
 # 配置参数
 CHECKPOINT_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/Tokenizer/mt_mllm_pretrain/output/mrl_distributed/checkpoint_0.1b_train_v1_epoch1_step9333"
 BASE_MODEL_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-VL-2B-Instruct"
-RAW_DATA='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/raw_data/*.parquet'
-PREPROCESSED_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/preprocessed_data"
+RAW_DATA='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/raw_data/20260329/part*'
+PREPROCESSED_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/preprocessed_data/150million"
 
-hadoop fs -get viewfs:///user/hadoop-recsys/suchenyan/mllm_data_test/deal_group_data/20260302/part-00005-8d5199f0-3812-4704-8ec2-e5a0562e718e-c000.snappy.parquet /mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/raw_data/
+#hadoop fs -get viewfs://hadoop-meituan/user/hadoop-recsys/huoshijie/ba_dealrank_test.db/dwd_multi_dtype_multimodal_embedding_infer_sample_refresh/20260329 /mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/raw_data/
 
 pip3 install -r requirements.txt -i https://pip.sankuai.com/simple
 
@@ -33,15 +33,15 @@ export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 DEVICE="cuda"
 
-CACHE_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/final_emb"
+CACHE_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/final_emb/150million"
 
 
-python3 "${SCRIPT_DIR}/preprocess.py" \
-    --input "$RAW_DATA" \
-    --output "$PREPROCESSED_DIR" \
-    --num_workers 16 \
-    --download_threads 60
+# python3 "${SCRIPT_DIR}/preprocess.py" \
+#     --input "$RAW_DATA" \
+#     --output "$PREPROCESSED_DIR" \
+#     --num_workers 30
 
+echo "开始infer"
 
 LAUNCH_CMD=$(python3 "${PROJECT_ROOT}/hope_easy_job/hope_torch_distributed_launch.py")
 

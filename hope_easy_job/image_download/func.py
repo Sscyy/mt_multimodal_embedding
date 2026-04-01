@@ -5,7 +5,6 @@ import logging
 from PIL import Image
 import requests
 from io import BytesIO
-import pickle
 from concurrent.futures import ThreadPoolExecutor
 import datetime
 from datetime import datetime, timedelta

@@ -7,7 +7,7 @@ usergroup = hadoop-ba-dealrank
 queue = root.zw05_training_cluster.hadoop-recsys.serving
 
 [roles]
-workers = 1
+workers = 5
 worker.memory = 820000
 worker.vcore = 120
 worker.gcores80g = 8

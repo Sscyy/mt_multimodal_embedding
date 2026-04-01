@@ -10,7 +10,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from datasets import load_dataset
 from torch.utils.data import DataLoader
-from qwen_vl_utils import process_vision_info
+# from qwen_vl_utils import process_vision_info  # 图片相关，暂时注释
 import torch.distributed as dist
 from datetime import timedelta 
 
@@ -22,6 +22,11 @@ from datetime import timedelta
 def build_dataloader(processor, data_files, batch_size, num_workers,
                      rank=0, world_size=1):
 
+    # rank0 先加载触发缓存生成，其他 rank 等待，避免多进程同时写缓存冲突
+    if world_size > 1:
+        if rank == 0:
+            load_dataset("parquet", data_files=data_files, split="train")
+        dist.barrier()
     dataset = load_dataset("parquet", data_files=data_files, split="train")
 
     if world_size > 1:
@@ -29,39 +34,39 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         print(f"[Rank {rank}] shard 后大小: {len(dataset):,}")
 
     def collate_fn(batch):
-        batch_image_paths = [item["image_path"] for item in batch]
+        # batch_image_paths = [item["image_path"] for item in batch]  # 图片路径，暂时注释
         batch_contents    = [item["content"]    for item in batch]
         batch_item_ids    = [item.get("item_id")    for item in batch]
         batch_feed_dtypes = [item.get("feed_dtype") for item in batch]
 
-        # ── 图片输入 ──
-        messages_image = []
-        for image_path in batch_image_paths:
-            messages_image.append([{
-                "role": "user",
-                "content": [{"type": "image", "image": image_path}]
-            }])
-
-        image_texts, image_inputs_list = [], []
-        for msg in messages_image:
-            image_inputs, _ = process_vision_info(msg)
-            image_texts.append(
-                processor.apply_chat_template(msg, tokenize=False, add_generation_prompt=False)
-            )
-            image_inputs_list.append(image_inputs)
-
-        inputs_image = processor(
-            text=image_texts,
-            images=image_inputs_list,
-            return_tensors="pt",
-            padding=True
-        )
+        # ── 图片输入（暂时注释）──
+        # messages_image = []
+        # for image_path in batch_image_paths:
+        #     messages_image.append([{
+        #         "role": "user",
+        #         "content": [{"type": "image", "image": image_path}]
+        #     }])
+        #
+        # image_texts, image_inputs_list = [], []
+        # for msg in messages_image:
+        #     image_inputs, _ = process_vision_info(msg)
+        #     image_texts.append(
+        #         processor.apply_chat_template(msg, tokenize=False, add_generation_prompt=False)
+        #     )
+        #     image_inputs_list.append(image_inputs)
+        #
+        # inputs_image = processor(
+        #     text=image_texts,
+        #     images=image_inputs_list,
+        #     return_tensors="pt",
+        #     padding=True
+        # )
 
         # ── 文本输入（content，截断到 256 token） ──
         truncated_contents = []
         for text in batch_contents:
             tokens = processor.tokenizer(
-                text, add_special_tokens=False, truncation=True, max_length=256
+                text, add_special_tokens=False, truncation=True, max_length=512
             )
             truncated_contents.append(
                 processor.tokenizer.decode(tokens["input_ids"], skip_special_tokens=True)
@@ -86,10 +91,10 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         )
 
         return {
-            "image_inputs": inputs_image,
+            # "image_inputs": inputs_image,   # 图片输入，暂时注释
             "text_inputs":  inputs_text,
             "contents":     batch_contents,
-            "image_paths":  batch_image_paths,
+            # "image_paths":  batch_image_paths,  # 图片路径，暂时注释
             "item_id":      batch_item_ids,
             "feed_dtype":   batch_feed_dtypes,
         }
@@ -185,13 +190,13 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
     schema = pa.schema([
         ('item_id',         pa.string()),
         ('feed_dtype',      pa.string()),
-        ('image_embedding', pa.list_(pa.float32())),
+        # ('image_embedding', pa.list_(pa.float32())),  # 图片 embedding，暂时注释
         ('text_embedding',  pa.list_(pa.float32())),
     ])
 
     item_ids_buf    = []
     feed_dtypes_buf = []
-    image_emb_buf   = []
+    # image_emb_buf   = []  # 图片 embedding buffer，暂时注释
     text_emb_buf    = []
     total_samples   = 0
     chunk_idx       = 0
@@ -203,7 +208,7 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
         table = pa.table({
             'item_id':         item_ids_buf,
             'feed_dtype':      feed_dtypes_buf,
-            'image_embedding': image_emb_buf,
+            # 'image_embedding': image_emb_buf,  # 图片 embedding，暂时注释
             'text_embedding':  text_emb_buf,
         }, schema=schema)
         chunk_path = os.path.join(cache_dir, f'gpu{global_rank}_chunk{chunk_idx}.parquet')
@@ -211,30 +216,30 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
 
         item_ids_buf.clear()
         feed_dtypes_buf.clear()
-        image_emb_buf.clear()
+        # image_emb_buf.clear()  # 暂时注释
         text_emb_buf.clear()
         chunk_idx += 1
 
     for batch_idx, batch in enumerate(tqdm(dataloader, desc=f"[Rank {global_rank}] 提取", disable=(global_rank != 0))):
-        image_inputs = batch.get('image_inputs')
+        # image_inputs = batch.get('image_inputs')  # 图片输入，暂时注释
         text_inputs  = batch.get('text_inputs')
 
-        image_emb = embedding_extractor.extract_embedding(image_inputs)  # [B, hidden_size]
-        text_emb  = embedding_extractor.extract_embedding(text_inputs)   # [B, hidden_size]
+        # image_emb = embedding_extractor.extract_embedding(image_inputs)  # 图片推理，暂时注释
+        text_emb  = embedding_extractor.extract_embedding(text_inputs)
 
-        image_np = image_emb.float().cpu().numpy()
+        # image_np = image_emb.float().cpu().numpy()  # 暂时注释
         text_np  = text_emb.float().cpu().numpy()
 
         item_ids_list    = batch.get('item_id', [])
         feed_dtypes_list = batch.get('feed_dtype', [])
 
-        for i in range(image_np.shape[0]):
+        for i in range(text_np.shape[0]):
             item_ids_buf.append(str(item_ids_list[i]))
             feed_dtypes_buf.append(feed_dtypes_list[i])
-            image_emb_buf.append(image_np[i].tolist())
+            # image_emb_buf.append(image_np[i].tolist())  # 暂时注释
             text_emb_buf.append(text_np[i].tolist())
 
-        total_samples += image_np.shape[0]
+        total_samples += text_np.shape[0]
 
         if (batch_idx + 1) % flush_interval == 0:
             flush_to_disk()
