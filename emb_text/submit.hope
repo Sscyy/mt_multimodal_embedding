@@ -3,12 +3,12 @@ type = ml-spark
 
 [resource]
 usergroup = hadoop-ba-dealrank
-queue = root.zw05_training_cluster.hadoop-recsys.pc
+queue = root.zw05_training_cluster.hadoop-recsys.serving
 
 [application]
 sparkVersion = 3.0
 appType = Python
-mainPy = emb_text/prepare_data.py
+mainPy = prepare_data.py
 
 
 # 执行作业非必须的参数，提供默认配置，可以修改，删除。
@@ -20,14 +20,10 @@ spark.executor.memory=16G
 spark.driver.memory=16G
 spark.yarn.appMasterEnv.PYSPARK_PYTHON=/bin/python3
 
-spark.kubernetes.use.dolphinfs = true
+spark.kubernetes.dolphinfs.rw.mounts = /mnt/beegfs/hdd_pool/docker/user/hadoop-ba-dealrank:/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank
 
 [dependencies]
-files = 
-py-files = code.zip
+py-files = prompts.py,spark_util.py
 
-#以下都为选填，arguments是指jar的依赖参数，mlp.output_path是指作业的输出路径
 [others]
-# 作业参数
-arguments =
-mlp.output_path =
+arguments = 

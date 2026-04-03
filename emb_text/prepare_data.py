@@ -55,6 +55,6 @@ data = data.select(
     col('content'),
 )
 
-# 写回 HDFS
+# 写回 
 data.write.mode('overwrite').parquet(OUTPUT_HDFS)
 
