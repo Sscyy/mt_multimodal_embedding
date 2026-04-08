@@ -11,7 +11,7 @@ OUTPUT_HDFS = 'viewfs:///user/hadoop-recsys/suchenyan/emb_text/test'
 DATA_SQL = f"""
     SELECT *
     from ba_dealrank_test.dwd_multi_dtype_multimodal_embedding_infer_sample
-    limit 100
+    limit 1000
 """
 
 # ─────────────────────────────────────────────
