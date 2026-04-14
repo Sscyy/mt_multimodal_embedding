@@ -1,6 +1,6 @@
-from emb_text_spark import spark_util
+import util
 
-spark = spark_util.get_sparkSession()
+spark = util.get_sparkSession()
 
 # ============================================================
 # Step 0: 采样正负样本
@@ -84,10 +84,10 @@ JOIN test_data AS t
 #   - data:      带 label 的样本数据（正样本 label=1，负样本 label=0）
 # ============================================================
 
-df_feature.repartition(50).write.mode('overwrite').parquet(
+df_feature.write.mode('overwrite').parquet(
     'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/click/all_items'
 )
 
-df.repartition(10).write.mode('overwrite').parquet(
+df.write.mode('overwrite').parquet(
     'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/click/data'
 )
