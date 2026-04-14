@@ -1,108 +1,52 @@
-from pyspark.sql import functions as F
 from emb_text_spark import spark_util
 
 spark = spark_util.get_sparkSession()
 
 df = spark.sql("""
-WITH
-pos_head AS (
-    SELECT uid, iid, label, dtype, gid,
-        get_json_object(featurejsonstr, '$.ORDER_IIDSEQ_20') AS order_seq,
-        ROW_NUMBER() OVER(PARTITION BY dtype ORDER BY RAND()) AS rn
-    FROM ba_dealrank.guesslike_rerank_xgb_fea_sample_data
-    WHERE dt = '20260409'
-      AND label IN (3, 5)
-      AND dtype IN ('POI_WAIMAI', 'DEAL_GROUP', 'POI_GROUP', 'SKU_SHANGOU', 'POI_HOTEL2', 'SKU_LINGSHOU', 'POI_XIUYU', 'SKU_YIYAO', 'POI_LVYOU')
-),
-pos_mid AS (
-    SELECT uid, iid, label, dtype, gid,
-        get_json_object(featurejsonstr, '$.ORDER_IIDSEQ_20') AS order_seq,
-        ROW_NUMBER() OVER(PARTITION BY dtype ORDER BY RAND()) AS rn
-    FROM ba_dealrank.guesslike_rerank_xgb_fea_sample_data
-    WHERE dt = '20260409'
-      AND label IN (3, 5)
-      AND dtype IN (
-          'PHF_SPU', 'POI_BNB', 'COUPONS_WAIMAI', 'FILM', 'HOTEL_ROOM', 'PREPAY_DAOZONG_YIMEI',
-          'PHF_GOODS', 'MPOI_MOVIE', 'PRODUCT', 'SPU_SUPER_DEAL'
-      )
-),
-
-neg_head AS (
-    SELECT uid, iid, label, dtype, gid,
-        get_json_object(featurejsonstr, '$.ORDER_IIDSEQ_20') AS order_seq,
-        ROW_NUMBER() OVER(PARTITION BY dtype ORDER BY RAND()) AS rn
-    FROM ba_dealrank.guesslike_rerank_xgb_fea_sample_data
-    WHERE dt = '20260409'
-      AND label = 0
-      AND dtype IN ('POI_WAIMAI', 'DEAL_GROUP', 'POI_GROUP', 'SKU_SHANGOU', 'POI_HOTEL2', 'SKU_LINGSHOU', 'POI_XIUYU', 'SKU_YIYAO', 'POI_LVYOU')
-),
-neg_mid AS (
-    SELECT uid, iid, label, dtype, gid,
-        get_json_object(featurejsonstr, '$.ORDER_IIDSEQ_20') AS order_seq,
-        ROW_NUMBER() OVER(PARTITION BY dtype ORDER BY RAND()) AS rn
-    FROM ba_dealrank.guesslike_rerank_xgb_fea_sample_data
-    WHERE dt = '20260409'
-      AND label = 0
-      AND dtype IN (
-          'PHF_SPU', 'POI_BNB', 'COUPONS_WAIMAI', 'FILM', 'HOTEL_ROOM', 'PREPAY_DAOZONG_YIMEI',
-          'PHF_GOODS', 'MPOI_MOVIE', 'PRODUCT', 'SPU_SUPER_DEAL'
-      )
-)
-
 SELECT gid, uid, iid, label, dtype, order_seq
 FROM (
-    -- head dtype: 正样本 15000，负样本 45000（1:3）
-    SELECT gid, uid, iid, label, dtype, order_seq FROM pos_head WHERE rn <= 15000
-    UNION ALL
-    SELECT gid, uid, iid, label, dtype, order_seq FROM neg_head WHERE rn <= 45000
-    UNION ALL
-    -- mid dtype: 正样本 10000，负样本 30000（1:3）
-    SELECT gid, uid, iid, label, dtype, order_seq FROM pos_mid  WHERE rn <= 10000
-    UNION ALL
-    SELECT gid, uid, iid, label, dtype, order_seq FROM neg_mid  WHERE rn <= 30000
+    SELECT
+        gid, uid, iid, label, dtype,
+        get_json_object(featurejsonstr, '$.ORDER_IIDSEQ_20') AS order_seq,
+        ROW_NUMBER() OVER(ORDER BY RAND()) AS rn
+    FROM ba_dealrank.guesslike_rerank_xgb_fea_sample_data
+    WHERE dt = '20260409'
+      AND label IN (0, 3, 5)  
 )
+WHERE rn <= 2400000
 """)
 
 
 # ============================================================
-# Step 1: 从 iid 列提取 (dtype, iid)
+# Step 1~3: 提取所有 item (dtype, iid)，包含 iid 列本身 + order_seq 展开
+#   - Step 1: 从 iid 列直接取 (dtype, iid)
+#   - Step 2: 炸开 order_seq，用正则提取每个历史 item 的 (dtype, iid)
+#   - Step 3: 合并 + 去重，过滤空值，得到最终 item 集合
 # ============================================================
 
-df_iid = df.select(
-    F.col("dtype"),
-    F.col("iid")
+df.createOrReplaceTempView('df_samples')
+
+df_items = spark.sql("""
+SELECT DISTINCT dtype, iid
+FROM (
+    -- Step 1: iid 列本身
+    SELECT dtype, iid
+    FROM df_samples
+
+    UNION ALL
+
+    -- Step 2: 炸开 order_seq
+    SELECT
+        regexp_extract(item_raw, '^([A-Z_]+)-(-?)(\\\\d+)$', 1) AS dtype,
+        regexp_extract(item_raw, '^([A-Z_]+)-(-?)(\\\\d+)$', 3) AS iid
+    FROM df_samples
+    LATERAL VIEW explode(split(order_seq, ',')) tmp AS item_raw
+    WHERE order_seq IS NOT NULL AND order_seq != ''
+      AND item_raw IS NOT NULL  AND item_raw  != ''
 )
-
-# ============================================================
-# Step 2: 炸开 order_seq，提取历史序列中的 (dtype, iid)
-# ============================================================
-
-df_seq = (
-    df.select(F.col("order_seq"))
-    .filter(F.col("order_seq").isNotNull() & (F.col("order_seq") != ""))
-    .select(
-        F.explode(F.split(F.col("order_seq"), ",")).alias("item_raw")
-    )
-    .filter(F.col("item_raw").isNotNull() & (F.col("item_raw") != ""))
-    .select(
-        F.regexp_extract(F.col("item_raw"), r"^([A-Z_]+)-(-?)(\d+)$", 1).alias("dtype"),
-        F.regexp_extract(F.col("item_raw"), r"^([A-Z_]+)-(-?)(\d+)$", 3).alias("iid")
-    )
-    .filter(F.col("dtype") != "")  # 过滤正则未匹配的脏数据
-)
-
-# ============================================================
-# Step 3: 合并 + 去重，得到最终 item 集合
-# ============================================================
-
-df_items = (
-    df_iid.union(df_seq)
-    .distinct()
-    .filter(
-        F.col("dtype").isNotNull() & (F.col("dtype") != "") &
-        F.col("iid").isNotNull()   & (F.col("iid") != "")
-    )
-)
+WHERE dtype IS NOT NULL AND dtype != ''
+  AND iid   IS NOT NULL AND iid   != ''
+""")
 
 df_items.createOrReplaceTempView('test_data')
 
