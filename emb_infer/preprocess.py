@@ -2,10 +2,9 @@ import os
 import glob
 import argparse
 # from PIL import Image                                        # 图片相关，暂时注释
-import pyarrow.orc as orc
-from datasets import Dataset, concatenate_datasets
+from datasets import load_dataset
 # from concurrent.futures import ThreadPoolExecutor           # 图片下载相关，暂时注释
-# from dataset_func.image_processor import getViewPath        # 图片路径相关，暂时注释
+from dataset_func.image_processor import getViewPath        # 图片路径相关，暂时注释
 from prompts import template_of
 # from hope_easy_job.image_download.func import downloadImage # 图片下载相关，暂时注释
 
@@ -39,15 +38,15 @@ from prompts import template_of
 # 2. 计算图片路径（暂时注释）
 # ─────────────────────────────────────────────
 
-# def get_image_path(item):
-#     picture   = item.get('picture')
-#     feed_dtype = item.get('feed_dtype')
-#     if not picture:
-#         return None
-#     item_id = item.get('id')
-#     if not item_id:  # 过滤 None 和 ''
-#         return None
-#     return getViewPath(str(item_id), feed_dtype, picture)
+def get_image_path(item):
+    picture   = item.get('picture')
+    feed_dtype = item.get('feed_dtype')
+    if not picture:
+        return None
+    item_id = item.get('id')
+    if not item_id:  # 过滤 None 和 ''
+        return None
+    return getViewPath(str(item_id), feed_dtype, picture)
 
 
 # ─────────────────────────────────────────────
@@ -78,7 +77,7 @@ from prompts import template_of
 def map_fn(item):
     """生成 content"""
     # # Step 1: 图片路径（暂时注释）
-    # item['image_path'] = get_image_path(item)
+    item['image_path'] = get_image_path(item)
 
     # Step 2: 将 feed_dtype 映射为 dtype，供 prompts 模板使用
     item['dtype'] = item.get('feed_dtype')
@@ -110,6 +109,8 @@ def parse_args():
     parser.add_argument("--input",          type=str, required=True, help="原始 orc 路径（支持 glob）")
     parser.add_argument("--output",         type=str, required=True, help="输出 parquet 目录")
     parser.add_argument("--num_workers",    type=int, default=16,    help="map/filter 并行进程数")
+    parser.add_argument("--node_rank",      type=int, default=0,     help="当前节点序号（多机分片用）")
+    parser.add_argument("--num_nodes",      type=int, default=1,     help="总节点数（多机分片用）")
     # parser.add_argument("--download_threads", type=int, default=60,  help="图片下载线程数（暂时注释）")
     return parser.parse_args()
 
@@ -118,17 +119,24 @@ def main():
     args = parse_args()
 
     data_files = sorted(glob.glob(args.input))
-    print(f"读取原始数据 (orc): {args.input}，共 {len(data_files)} 个文件")
+    print(f"读取原始数据: {args.input}，共 {len(data_files)} 个文件")
+
+    # 多机分片：每台机器只处理属于自己的文件（步长切片，保证均匀分布）
+    if args.num_nodes > 1:
+        data_files = data_files[args.node_rank::args.num_nodes]
+        print(f"[node {args.node_rank}/{args.num_nodes}] 分配到 {len(data_files)} 个文件")
+
     os.makedirs(args.output, exist_ok=True)
 
-    batch_size = 1000  # 每组文件数
+    batch_size = 400  # 每组文件数
     total = 0
     chunk_idx = 0
 
     for batch_start in range(0, len(data_files), batch_size):
         batch_files = data_files[batch_start: batch_start + batch_size]
 
-        dataset = concatenate_datasets([Dataset(orc.read_table(f)) for f in batch_files])
+        dataset = load_dataset("parquet", data_files=batch_files, split="train",
+                               keep_in_memory=True)
 
         # # 下载图片（暂时注释）
         # download_images(dataset, num_threads=args.download_threads)
@@ -140,13 +148,13 @@ def main():
         dataset = dataset.filter(filter_fn, num_proc=args.num_workers)
 
         #  只保留推理需要的列（暂时去掉 image_path）
-        keep_cols = ['id', 'feed_dtype', 'content']
-        # keep_cols = ['id', 'feed_dtype', 'image_path', 'content']  # 含图片路径版本（暂时注释）
+        # keep_cols = ['id', 'feed_dtype', 'content']
+        keep_cols = ['id', 'feed_dtype', 'picture', 'content'] 
         dataset = dataset.select_columns(keep_cols)
         dataset = dataset.rename_column('id', 'item_id')
 
-        #  落盘
-        out_path = os.path.join(args.output, f"preprocessed_{chunk_idx:05d}.parquet")
+        #  落盘（文件名带 node_rank 前缀，避免多机写入同名文件）
+        out_path = os.path.join(args.output, f"preprocessed_n{args.node_rank}_{chunk_idx:05d}.parquet")
         dataset.to_parquet(out_path)
 
         total += len(dataset)

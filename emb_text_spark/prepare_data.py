@@ -6,13 +6,12 @@ from pyspark.sql.functions import col, struct, when
 # 配置
 # ─────────────────────────────────────────────
 DT = '20260331'
-OUTPUT_HDFS = 'viewfs:///user/hadoop-recsys/suchenyan/emb_text/test'
+OUTPUT_HDFS = 'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/order/all_items_preprocess'
 
-DATA_SQL = f"""
-    SELECT *
-    from ba_dealrank_test.dwd_multi_dtype_multimodal_embedding_infer_sample
-    limit 1000
-"""
+# DATA_SQL = f"""
+#     SELECT *
+#     from `parquet`.`viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/click/all_items`
+# """
 
 # ─────────────────────────────────────────────
 # 主流程
@@ -20,7 +19,9 @@ DATA_SQL = f"""
 
 spark = spark_util.get_sparkSession()
 
-data = spark.sql(DATA_SQL)
+# data = spark.sql(DATA_SQL)
+
+data = spark.read.parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/order/all_items/*.parquet')
 
 # 每行作为 struct 传入对应 dtype 的 UDF
 row = struct(*[col(c) for c in data.columns])
@@ -53,8 +54,9 @@ data = data.select(
     col('id').alias('item_id'),
     col('feed_dtype'),
     col('content'),
+    col('picture')
 )
 
 # 写回 
-data.write.mode('overwrite').parquet(OUTPUT_HDFS)
+data.repartition(10).write.mode('overwrite').parquet(OUTPUT_HDFS)
 

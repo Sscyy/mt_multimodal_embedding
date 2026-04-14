@@ -1,0 +1,29 @@
+[base]
+type = ml-spark
+
+[resource]
+usergroup = hadoop-ba-dealrank
+queue = root.zw06_2.hadoop-recsys.algorithm_common
+
+[application]
+sparkVersion = 3.0
+appType = Python
+mainPy = auc_order_data.py
+
+
+# 执行作业非必须的参数，提供默认配置，可以修改，删除。
+[sparkConf]
+spark.dynamicAllocation.enabled=true
+spark.dynamicAllocation.maxExecutors=500
+spark.executor.cores=1
+spark.executor.memory=16G
+spark.driver.memory=16G
+spark.yarn.appMasterEnv.PYSPARK_PYTHON=/bin/python3
+
+#spark.kubernetes.dolphinfs.rw.mounts = /mnt/beegfs/hdd_pool/docker/user/hadoop-ba-dealrank:/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank
+
+[dependencies]
+py-files = spark_util.py
+
+[others]
+arguments = 

@@ -14,7 +14,6 @@ from torch.utils.data import DataLoader
 import torch.distributed as dist
 from datetime import timedelta 
 
-
 # ─────────────────────────────────────────────
 # Dataset / DataLoader
 # ─────────────────────────────────────────────
@@ -33,11 +32,13 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         dataset = dataset.shard(num_shards=world_size, index=rank)
         print(f"[Rank {rank}] shard 后大小: {len(dataset):,}")
 
+
     def collate_fn(batch):
-        # batch_image_paths = [item["image_path"] for item in batch]  # 图片路径，暂时注释
-        batch_contents    = [item["content"]    for item in batch]
-        batch_item_ids    = [item.get("item_id")    for item in batch]
-        batch_feed_dtypes = [item.get("feed_dtype") for item in batch]
+        # batch_image_paths = [item.get("image_path") for item in batch]
+        batch_pictures    = [item.get('picture')     for item in batch]
+        batch_item_ids    = [item.get("item_id")     for item in batch]
+        batch_feed_dtypes = [item.get("feed_dtype")  for item in batch]
+        batch_contents    = [item.get("content")     for item in batch]
 
         # ── 图片输入（暂时注释）──
         # messages_image = []
@@ -93,10 +94,10 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         return {
             # "image_inputs": inputs_image,   # 图片输入，暂时注释
             "text_inputs":  inputs_text,
-            "contents":     batch_contents,
-            # "image_paths":  batch_image_paths,  # 图片路径，暂时注释
             "item_id":      batch_item_ids,
             "feed_dtype":   batch_feed_dtypes,
+            "picture":   batch_pictures,
+            "content":      batch_contents,
         }
 
     dataloader = DataLoader(
@@ -109,10 +110,6 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
     print(f"✓ [Rank {rank}] DataLoader 创建完成，batch 数: {len(dataloader):,}")
     return dataloader
 
-
-# ─────────────────────────────────────────────
-# 模型
-# ─────────────────────────────────────────────
 
 class EmbeddingExtractor:
 
@@ -177,6 +174,7 @@ def load_model(checkpoint_path, base_model_path, device='cuda', raw_model=False)
     return model, processor
 
 
+
 # ─────────────────────────────────────────────
 # 推理 + 写出
 # ─────────────────────────────────────────────
@@ -190,12 +188,16 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
     schema = pa.schema([
         ('item_id',         pa.string()),
         ('feed_dtype',      pa.string()),
+        ('picture',      pa.string()),
+        ('content',         pa.string()),
         # ('image_embedding', pa.list_(pa.float32())),  # 图片 embedding，暂时注释
         ('text_embedding',  pa.list_(pa.float32())),
     ])
 
     item_ids_buf    = []
     feed_dtypes_buf = []
+    pictures_buf = []
+    contents_buf    = []
     # image_emb_buf   = []  # 图片 embedding buffer，暂时注释
     text_emb_buf    = []
     total_samples   = 0
@@ -208,6 +210,8 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
         table = pa.table({
             'item_id':         item_ids_buf,
             'feed_dtype':      feed_dtypes_buf,
+            'picture':      pictures_buf,
+            'content':         contents_buf,
             # 'image_embedding': image_emb_buf,  # 图片 embedding，暂时注释
             'text_embedding':  text_emb_buf,
         }, schema=schema)
@@ -216,6 +220,8 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
 
         item_ids_buf.clear()
         feed_dtypes_buf.clear()
+        pictures_buf.clear()
+        contents_buf.clear()
         # image_emb_buf.clear()  # 暂时注释
         text_emb_buf.clear()
         chunk_idx += 1
@@ -233,9 +239,14 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
         item_ids_list    = batch.get('item_id', [])
         feed_dtypes_list = batch.get('feed_dtype', [])
 
+        pictures_list = batch.get('picture', [])
+        contents_list    = batch.get('content', [])
+
         for i in range(text_np.shape[0]):
             item_ids_buf.append(str(item_ids_list[i]))
             feed_dtypes_buf.append(feed_dtypes_list[i])
+            pictures_buf.append(pictures_list[i] if pictures_list else None)
+            contents_buf.append(contents_list[i] if contents_list else None)
             # image_emb_buf.append(image_np[i].tolist())  # 暂时注释
             text_emb_buf.append(text_np[i].tolist())
 
