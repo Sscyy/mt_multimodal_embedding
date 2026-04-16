@@ -4,7 +4,7 @@ from pyspark.sql.types import StringType
 def _s(v):
     """将 None / 空字符串统一替换为 '未知'，避免模板中出现 None 字样"""
     if v is None or v == '':
-        return '未知'
+        return ''
     return str(v)
 
 
@@ -61,10 +61,10 @@ def template_poi(r):
     return (
         f"为推荐目的描述一个本地服务商家：供给类型为{_s(r.feed_dtype)}。这是一个{_s(r.bg_name)}的{_s(r.bu_name)}商家，名为{_s(r.name)}，位于{_s(r.address)}，属于{_s(r.barea_name)}商圈。"
         f"在{_s(r.third_city_name)}、{_s(r.second_city_name)}、{_s(r.first_city_name)}（坐标：{_s(r.latitude)}，{_s(r.longitude)}，geohash5：{_s(r.geohash5)}，geohash6：{_s(r.geohash6)}）。"
-        f"它属于类别：{_s(r.unified_first_cate_name)}、{_s(r.unified_second_cate_name)}、{_s(r.unified_third_cate_name)}、{_s(r.unified_fourth_cate_name)}，"
+        f"它属于类别：{_s(r.unified_first_cate_name)}、{_s(r.unified_second_cate_name)}、{_s(r.unified_third_cate_name)}，"
         f"基本类目为{_s(r.unified_cate_name)}。"
         f"商品的品牌为{_s(r.brand_name)}。"
-        f"门店介绍：{_s(r.introduction)}。风格：{_s(r.style)}。人均消费价格：{_s(r.avg_price)}。平均评分：{_s(r.avg_score)}。"
+        f"人均消费价格：{_s(r.avg_price)}。平均评分：{_s(r.avg_score)}。"
     )
 
 @udf(returnType=StringType())
@@ -79,7 +79,7 @@ def template_sku_waimai(r):
     return (
         f"为推荐目的描述一个外卖商品：供给类型为{_s(r.feed_dtype)}。这是一个{_s(r.bg_name)}的{_s(r.bu_name)}商品，商品名为{_s(r.name)}（SKU名称），品牌为{_s(r.brand_name)}。"
         f"由商家{_s(r.poi_name)}提供，规格为{_s(r.spec)}。"
-        f"它属于类别：{_s(r.unified_first_cate_name)}、{_s(r.unified_second_cate_name)}、{_s(r.unified_third_cate_name)}、{_s(r.unified_fourth_cate_name)}。"
+        f"它属于类别：{_s(r.unified_first_cate_name)}、{_s(r.unified_second_cate_name)}、{_s(r.unified_third_cate_name)}。"
         f"商品介绍：{_s(r.introduction)}。"
     )
 
