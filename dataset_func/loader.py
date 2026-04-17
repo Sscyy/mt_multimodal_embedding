@@ -74,7 +74,7 @@ def create_multimodal_dataloader(
             return token_ids, label_ids
 
         batch_pics = [item["all_pictures"] for item in batch]
-        batch_texts = [item["content"] for item in batch]
+        batch_texts = [item["text"] for item in batch]
         batch_item_id = [item["item_id"] for item in batch]
         batch_feed_dtype = [item["feed_dtype"] for item in batch]
         batch_ntp_contents = [item.get("ntp_content", "") for item in batch]
