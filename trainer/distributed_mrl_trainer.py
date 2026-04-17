@@ -320,7 +320,6 @@ class DistributedMRLTrainer:
             image_inputs = batch['image_inputs']
             text_inputs = batch['text_inputs']
 
-            # 提取 embedding
             if self.mixed_precision:
                 with torch.amp.autocast(device_type='cuda', dtype=self.autocast_dtype):
                     image_embeddings = self.extract_embedding(image_inputs)
@@ -329,17 +328,18 @@ class DistributedMRLTrainer:
                 image_embeddings = self.extract_embedding(image_inputs)
                 text_embeddings = self.extract_embedding(text_inputs)
 
-            # 确保所有 rank 都成功提取 embedding 后再进行 all_gather
             if self.world_size > 1:
                 dist.barrier()
 
-            # 计算损失（内部包含 all_gather）
             loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
 
-            # 反向传播
+            if self.use_ntp:
+                ntp_loss = self.compute_ntp_loss(batch['ntp_inputs'])
+                loss = loss + self.ntp_loss_weight * ntp_loss
+                loss_dict['ntp_loss'] = ntp_loss.item()
+
             loss.backward()
 
-            # 梯度裁剪
             if self.config.get('max_grad_norm', None):
                 torch.nn.utils.clip_grad_norm_(
                     self.model.parameters(),
@@ -468,6 +468,8 @@ class DistributedMRLTrainer:
                 if self.global_step % self.log_interval == 0:
                     logger.info(f"Step {self.global_step}:")
                     logger.info(f"  总损失: {loss_dict['total_loss']:.4f}")
+                    if self.use_ntp and 'ntp_loss' in loss_dict:
+                        logger.info(f"  NTP损失: {loss_dict['ntp_loss']:.4f}")
                     for dim in self.nesting_dims:
                         logger.info(f"  {dim}维损失: {loss_dict[f'loss_{dim}']:.4f}")
                     logger.info(f"  学习率: {self.optimizer.param_groups[0]['lr']:.6f}")
@@ -510,6 +512,8 @@ class DistributedMRLTrainer:
                 if self.global_step % self.log_interval == 0:
                     logger.info(f"Step {self.global_step}:")
                     logger.info(f"  总损失: {loss_dict['total_loss']:.4f}")
+                    if self.use_ntp and 'ntp_loss' in loss_dict:
+                        logger.info(f"  NTP损失: {loss_dict['ntp_loss']:.4f}")
                     for dim in self.nesting_dims:
                         logger.info(f"  {dim}维损失: {loss_dict[f'loss_{dim}']:.4f}")
                     logger.info(f"  学习率: {self.optimizer.param_groups[0]['lr']:.6f}")
