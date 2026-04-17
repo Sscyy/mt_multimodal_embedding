@@ -89,17 +89,16 @@ def template_of_ntp(dtype):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_poi(r):
-    qa = (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"这件商品的名字是什么？{_s(r.name)}。"
-        f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务。",
+        f"这件商品的名字是什么？\t{_s(r.name)}。",
+        f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+    ]
     loc = _loc(r.first_city_name, r.second_city_name, r.third_city_name,
                r.address, r.barea_name)
     if loc:
-        qa += f"这个商品的地理位置在哪里？当前商品位于{loc}。"
-    return qa
+        qa_pairs.append(f"这个商品的地理位置在哪里？\t当前商品位于{loc}。")
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -107,17 +106,16 @@ def ntp_template_poi(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_poi_waimai(r):
-    qa = (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"这件商品的名字是什么？{_s(r.name)}。"
-        f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务。",
+        f"这件商品的名字是什么？\t{_s(r.name)}。",
+        f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+    ]
     loc = _loc(r.first_city_name, r.second_city_name, r.third_city_name,
                r.address, r.barea_name)
     if loc:
-        qa += f"这个商品的地理位置在哪里？当前商品位于{loc}。"
-    return qa
+        qa_pairs.append(f"这个商品的地理位置在哪里？\t当前商品位于{loc}。")
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -125,13 +123,13 @@ def ntp_template_poi_waimai(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_sku_waimai(r):
-    return (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务。"
-        f"这件商品的名字是什么？{_s(r.name)}。"
-        f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-        f"这件商品所属的门店是哪个？{_s(r.poi_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务。",
+        f"这件商品的名字是什么？\t{_s(r.name)}。",
+        f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+        f"这件商品所属的门店是哪个？\t{_s(r.poi_name)}。",
+    ]
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -141,42 +139,36 @@ def ntp_template_sku_waimai(r):
 def ntp_template_deal(r):
     bu = r.bu_name
     if bu == '境内度假事业部':
-        qa = (
-            f"这个商品的feed_dtype是什么含义？"
-            f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-            f"是周边游场景下的团购商品。"
-            f"这件商品的名字是什么？{_s(r.title)}。"
-            f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-        )
+        qa_pairs = [
+            f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是周边游场景下的团购商品。",
+            f"这件商品的名字是什么？\t{_s(r.title)}。",
+            f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+        ]
         loc = _loc(r.city_name, '', '')
         if loc:
-            qa += f"这个商品的地理位置在哪里？当前商品位于{loc}。"
-        return qa
+            qa_pairs.append(f"这个商品的地理位置在哪里？\t当前商品位于{loc}。")
+        return "|||".join(qa_pairs)
 
     if bu == '到餐事业部':
-        qa = (
-            f"这个商品的feed_dtype是什么含义？"
-            f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-            f"是到店餐饮场景下的团购商品。"
-            f"这件商品的名字是什么？{_s(r.title)}。"
-            f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-        )
+        qa_pairs = [
+            f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是到店餐饮场景下的团购商品。",
+            f"这件商品的名字是什么？\t{_s(r.title)}。",
+            f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+        ]
         loc = _loc(r.first_city_name, r.second_city_name, r.third_city_name)
         if loc:
-            qa += f"这个商品的地理位置在哪里？当前商品位于{loc}。"
-        return qa
+            qa_pairs.append(f"这个商品的地理位置在哪里？\t当前商品位于{loc}。")
+        return "|||".join(qa_pairs)
 
-    qa = (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是本地生活场景下的团购商品。"
-        f"这件商品的名字是什么？{_s(r.title)}。"
-        f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是本地生活场景下的团购商品。",
+        f"这件商品的名字是什么？\t{_s(r.title)}。",
+        f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+    ]
     loc = _loc(r.first_city_name, r.second_city_name, r.third_city_name)
     if loc:
-        qa += f"这个商品的地理位置在哪里？当前商品位于{loc}。"
-    return qa
+        qa_pairs.append(f"这个商品的地理位置在哪里？\t当前商品位于{loc}。")
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -184,12 +176,11 @@ def ntp_template_deal(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_film(r):
-    return (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是娱乐票务场景下的电影商品。"
-        f"这件商品的名字是什么？{_s(r.name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是娱乐票务场景下的电影商品。",
+        f"这件商品的名字是什么？\t{_s(r.name)}。",
+    ]
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -197,11 +188,11 @@ def ntp_template_film(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_product(r):
-    return (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bu_name)}业务。"
-        f"这件商品的名字是什么？{_s(r.product_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bu_name)}业务。",
+        f"这件商品的名字是什么？\t{_s(r.product_name)}。",
+    ]
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -209,12 +200,11 @@ def ntp_template_product(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_prepay_daozong_yimei(r):
-    return (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是生活服务或医美场景下的预付商品。"
-        f"这件商品的名字是什么？{_s(r.product_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是生活服务或医美场景下的预付商品。",
+        f"这件商品的名字是什么？\t{_s(r.product_name)}。",
+    ]
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -222,15 +212,13 @@ def ntp_template_prepay_daozong_yimei(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_sku_shangou(r):
-    qa = (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是即时零售场景下的商品。"
-        f"这件商品的名字是什么？{_s(r.product_name)}。"
-        f"这件商品的品牌是什么？{_s(r.origin_brand_name)}。"
-        f"这件商品所属的门店是哪个？{_s(r.poi_name)}（蜂窝：{_s(r.poi_aor_name)}）。"
-    )
-    return qa
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是即时零售场景下的商品。",
+        f"这件商品的名字是什么？\t{_s(r.product_name)}。",
+        f"这件商品的品牌是什么？\t{_s(r.origin_brand_name)}。",
+        f"这件商品所属的门店是哪个？\t{_s(r.poi_name)}（蜂窝：{_s(r.poi_aor_name)}）。",
+    ]
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -238,12 +226,11 @@ def ntp_template_sku_shangou(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_spu_zhoubianyou(r):
-    return (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是旅游服务场景下的周边游商品。"
-        f"这件商品的名字是什么？{_s(r.spu_short_title)}，完整标题是：{_s(r.spu_title)}）。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是旅游服务场景下的周边游商品。",
+        f"这件商品的名字是什么？\t{_s(r.spu_short_title)}，完整标题是：{_s(r.spu_title)}）。",
+    ]
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -251,17 +238,15 @@ def ntp_template_spu_zhoubianyou(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_sku_lingshou(r):
-    qa = (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是线上超市零售场景下的商品。"
-        f"这件商品的名字是什么？{_s(r.sku_name)}。"
-        f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是线上超市零售场景下的商品。",
+        f"这件商品的名字是什么？\t{_s(r.sku_name)}。",
+        f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+    ]
     loc = _loc(r.mt_city_name, '', '')
     if loc:
-        qa += f"这个商品的地理位置在哪里？当前商品配送城市为{loc}。"
-    return qa
+        qa_pairs.append(f"这个商品的地理位置在哪里？\t当前商品配送城市为{loc}。")
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -269,12 +254,11 @@ def ntp_template_sku_lingshou(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_spu_super_deal(r):
-    return (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是酒店特价场景下的特价房商品。"
-        f"这件商品的名字是什么？{_s(r.spu_title)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是酒店特价场景下的特价房商品。",
+        f"这件商品的名字是什么？\t{_s(r.spu_title)}。",
+    ]
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -282,18 +266,16 @@ def ntp_template_spu_super_deal(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_sku_yiyao(r):
-    qa = (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是即时医药配送场景下的药品。"
-        f"这件商品的名字是什么？{_s(r.product_name)}。"
-        f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-        f"这件商品所属的门店是哪个？{_s(r.poi_name)}（蜂窝：{_s(r.aor_name)}）。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是即时医药配送场景下的药品。",
+        f"这件商品的名字是什么？\t{_s(r.product_name)}。",
+        f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+        f"这件商品所属的门店是哪个？\t{_s(r.poi_name)}（蜂窝：{_s(r.aor_name)}）。",
+    ]
     loc = _loc(r.city_name, '', '')
     if loc:
-        qa += f"这个商品的地理位置在哪里？当前商品位于{loc}。"
-    return qa
+        qa_pairs.append(f"这个商品的地理位置在哪里？\t当前商品位于{loc}。")
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -301,17 +283,15 @@ def ntp_template_sku_yiyao(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_phf_spu(r):
-    qa = (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是低价外卖拼单场景下的团购SPU。"
-        f"这件商品的名字是什么？{_s(r.spu_name)}。"
-        f"这件商品的提供商家是哪个？{_s(r.wm_poi_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是低价外卖拼单场景下的团购SPU。",
+        f"这件商品的名字是什么？\t{_s(r.spu_name)}。",
+        f"这件商品的提供商家是哪个？\t{_s(r.wm_poi_name)}。",
+    ]
     loc = _loc(r.first_city_name, r.second_city_name, r.third_city_name)
     if loc:
-        qa += f"这个商品的地理位置在哪里？当前商品位于{loc}。"
-    return qa
+        qa_pairs.append(f"这个商品的地理位置在哪里？\t当前商品位于{loc}。")
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -319,12 +299,11 @@ def ntp_template_phf_spu(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_coupons_waimai(r):
-    return (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是外卖优惠券。"
-        f"这件商品的名字是什么？{_s(r.item_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是外卖优惠券。",
+        f"这件商品的名字是什么？\t{_s(r.item_name)}。",
+    ]
+    return "|||".join(qa_pairs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -332,10 +311,9 @@ def ntp_template_coupons_waimai(r):
 # ─────────────────────────────────────────────────────────────────────────────
 @udf(returnType=StringType())
 def ntp_template_hotel_room(r):
-    return (
-        f"这个商品的feed_dtype是什么含义？"
-        f"当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，"
-        f"是酒店住宿场景下的房型商品。"
-        f"这件商品的名字是什么？{_s(r.name)}。"
-        f"这件商品的品牌是什么？{_s(r.brand_name)}。"
-    )
+    qa_pairs = [
+        f"这个商品的feed_dtype是什么含义？\t当前商品的feed_dtype是{_s(r.feed_dtype)}，它属于{_s(r.bg_name)}部门，属于{_s(r.bu_name)}业务，是酒店住宿场景下的房型商品。",
+        f"这件商品的名字是什么？\t{_s(r.name)}。",
+        f"这件商品的品牌是什么？\t{_s(r.brand_name)}。",
+    ]
+    return "|||".join(qa_pairs)
