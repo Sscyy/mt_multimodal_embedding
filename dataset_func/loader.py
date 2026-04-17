@@ -44,10 +44,40 @@ def create_multimodal_dataloader(
 
 
     def collate_fn(batch, return_raw_data=False):
+        def build_ntp_label_ids(ntp_content_str, tokenizer):
+            """
+            Parse ntp_content (format: Q1\tA1|||Q2\tA2|||...) into token_ids and label_ids.
+            question tokens get label=-100, answer tokens get label=their own token id.
+            Returns (token_ids: list[int], label_ids: list[int])
+            """
+            if not ntp_content_str:
+                return [], []
+
+            token_ids = []
+            label_ids = []
+
+            qa_pairs = ntp_content_str.split("|||")
+            for pair in qa_pairs:
+                if "\t" not in pair:
+                    continue
+                question, answer = pair.split("\t", 1)
+
+                q_ids = tokenizer(question, add_special_tokens=False)["input_ids"]
+                a_ids = tokenizer(answer, add_special_tokens=False)["input_ids"]
+
+                token_ids.extend(q_ids)
+                label_ids.extend([-100] * len(q_ids))
+
+                token_ids.extend(a_ids)
+                label_ids.extend(a_ids)
+
+            return token_ids, label_ids
+
         batch_pics = [item["all_pictures"] for item in batch]
         batch_texts = [item["content"] for item in batch]
         batch_item_id = [item["item_id"] for item in batch]
         batch_feed_dtype = [item["feed_dtype"] for item in batch]
+        batch_ntp_contents = [item.get("ntp_content", "") for item in batch]
 
         # 加载图片
         images = []
@@ -87,7 +117,28 @@ def create_multimodal_dataloader(
                 }
             ]
             messages_batch.append(messages)
-            
+
+        # ===== 构造 NTP 多模态 prompt =====
+        messages_batch_ntp = []
+        ntp_answer_token_ids_list = []
+        ntp_answer_label_ids_list = []
+
+        for text, image, ntp_content in zip(batch_texts, images, batch_ntp_contents):
+            messages_ntp = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "image", "image": image},
+                        {"type": "text", "text": text},
+                    ]
+                }
+            ]
+            messages_batch_ntp.append(messages_ntp)
+
+            ans_token_ids, ans_label_ids = build_ntp_label_ids(ntp_content, processor.tokenizer)
+            ntp_answer_token_ids_list.append(ans_token_ids)
+            ntp_answer_label_ids_list.append(ans_label_ids)
+
     # ===== 处理图片输入 =====
         texts = []
         image_inputs_list = []
@@ -122,8 +173,59 @@ def create_multimodal_dataloader(
             padding=True
         )
 
-        result = {'image_inputs':inputs_image,
-                'text_inputs':inputs_text}
+        # ===== 处理 NTP 输入 =====
+        ntp_texts = []
+        ntp_image_inputs_list = []
+        for messages in messages_batch_ntp:
+            image_inputs_ntp, _ = process_vision_info(messages)
+            text_ntp = processor.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True
+            )
+            ntp_texts.append(text_ntp)
+            ntp_image_inputs_list.append(image_inputs_ntp)
+
+        inputs_ntp = processor(
+            text=ntp_texts,
+            images=ntp_image_inputs_list,
+            return_tensors="pt",
+            padding=True,
+        )
+
+        # Build labels: prompt part = -100, answer part = real token ids
+        prompt_len = inputs_ntp["input_ids"].shape[1]
+        B = inputs_ntp["input_ids"].shape[0]
+
+        max_ans_len = max((len(ids) for ids in ntp_answer_token_ids_list), default=0)
+
+        if max_ans_len > 0:
+            pad_id = processor.tokenizer.pad_token_id if processor.tokenizer.pad_token_id is not None else 0
+
+            ans_input_ids = torch.full((B, max_ans_len), pad_id, dtype=torch.long)
+            ans_labels = torch.full((B, max_ans_len), -100, dtype=torch.long)
+
+            for i, (tok_ids, lbl_ids) in enumerate(zip(ntp_answer_token_ids_list, ntp_answer_label_ids_list)):
+                length = len(tok_ids)
+                if length > 0:
+                    ans_input_ids[i, :length] = torch.tensor(tok_ids, dtype=torch.long)
+                    ans_labels[i, :length] = torch.tensor(lbl_ids, dtype=torch.long)
+
+            full_input_ids = torch.cat([inputs_ntp["input_ids"], ans_input_ids], dim=1)
+            ans_attention_mask = (ans_input_ids != pad_id).long()
+            full_attention_mask = torch.cat([inputs_ntp["attention_mask"], ans_attention_mask], dim=1)
+            prompt_labels = torch.full((B, prompt_len), -100, dtype=torch.long)
+            full_labels = torch.cat([prompt_labels, ans_labels], dim=1)
+
+            inputs_ntp["input_ids"] = full_input_ids
+            inputs_ntp["attention_mask"] = full_attention_mask
+            inputs_ntp["labels"] = full_labels
+        else:
+            inputs_ntp["labels"] = torch.full_like(inputs_ntp["input_ids"], -100)
+
+        result = {
+            'image_inputs': inputs_image,
+            'text_inputs': inputs_text,
+            'ntp_inputs': inputs_ntp,
+        }
     
         # 如果需要返回原始数据
         if return_raw_data:
