@@ -111,6 +111,10 @@ class DistributedMRLTrainer:
         # 训练参数
         self.nesting_dims = config['nesting_dims']
         self.temperature = config.get('temperature', 0.07)
+        self.ntp_loss_weight = config.get('ntp_loss_weight', 0.0)
+        self.use_ntp = self.ntp_loss_weight > 0.0
+        if self.use_ntp:
+            logger.info(f"启用 NTP Loss，权重={self.ntp_loss_weight}")
         self.log_interval = config.get('log_interval', 10)
 
         self.gc_num_steps = config.get('gc_num_steps', None)
@@ -281,6 +285,35 @@ class DistributedMRLTrainer:
 
         return total_loss, loss_dict
 
+    def compute_ntp_loss(self, ntp_inputs):
+        inputs = {k: v.to(self.device) for k, v in ntp_inputs.items() if isinstance(v, torch.Tensor)}
+
+        if self.mixed_precision:
+            with torch.amp.autocast(device_type='cuda', dtype=self.autocast_dtype):
+                outputs = self.model(
+                    input_ids=inputs['input_ids'],
+                    attention_mask=inputs['attention_mask'],
+                    return_dict=True,
+                )
+        else:
+            outputs = self.model(
+                input_ids=inputs['input_ids'],
+                attention_mask=inputs['attention_mask'],
+                return_dict=True,
+            )
+
+        logits = outputs.logits
+        labels = inputs['labels']
+
+        shift_logits = logits[:, :-1, :].contiguous()
+        shift_labels = labels[:, 1:].contiguous()
+
+        loss = F.cross_entropy(
+            shift_logits.view(-1, shift_logits.size(-1)),
+            shift_labels.view(-1),
+            ignore_index=-100,
+        )
+        return loss
 
     def train_step(self, batch):
         try:
