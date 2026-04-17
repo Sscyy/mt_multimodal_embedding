@@ -4,6 +4,7 @@ import re
 import glob
 import numpy as np
 import pandas as pd
+import torch
 from tqdm import tqdm
 from collections import defaultdict
 
@@ -14,11 +15,14 @@ _SEQ_PATTERN = re.compile(r'^([A-Z_]+)-(-?)(\d+)$')
 # 配置区：所有参数在此处修改
 # ============================================================
 class Args:
-    emb_path   = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/hitrate/click_emb/*.parquet"  # embedding parquet glob 路径
-    data_path  = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/hitrate/click_raw_data/part*"  # data parquet 目录路径
-    seq_col    = "click_seq"                       # 历史序列字段名，click 用 click_seq，order 用 order_seq
+    emb_path   = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_qwen3vl2b"  # embedding parquet glob 路径
+    data_path  = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/hitrate/order_raw_data"  # data parquet 目录路径
+    seq_col    = "order_seq"                       # 历史序列字段名，click 用 click_seq，order 用 order_seq
     topk       = "10,20,50,200"                        # 逗号分隔的 K 值列表
     batch_size = 1000                              # 每批处理的样本数
+    # emb_cache  = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_cache"  # 缓存目录，None 则不使用缓存
+    emb_cache = None
+    output_path = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/results/hitrate_order_qwen3vl2b_result.json"  # 结果 JSON 输出路径
 # ============================================================
 
 
@@ -41,33 +45,53 @@ def parse_seq(seq_str):
     return result
 
 
-def load_emb_dict(emb_glob):
+def load_emb_dict(emb_path, cache_dir=None):
 
-    files = sorted(glob.glob(emb_glob))
-    assert files, f"未找到 embedding 文件: {emb_glob}"
-    print(f"[INFO] 共找到 {len(files)} 个 embedding 分片文件")
+    cache_matrix = None
+    cache_keys   = None
+    if cache_dir:
+        cache_matrix = os.path.join(cache_dir, "emb_matrix.npy")
+        cache_keys   = os.path.join(cache_dir, "emb_keys.json")
+
+    # ---- 尝试从缓存加载 ----
+    if cache_dir and os.path.exists(cache_matrix) and os.path.exists(cache_keys):
+        print(f"[INFO] 从缓存加载 embedding: {cache_dir}")
+        matrix = np.load(cache_matrix, mmap_mode='r')   # mmap，节省内存
+        with open(cache_keys, "r", encoding="utf-8") as f:
+            keys = json.load(f)  # list of [feed_dtype, item_id]
+        emb_dict = {(k[0], k[1]): matrix[i] for i, k in enumerate(tqdm(keys, desc="还原字典"))}
+        print(f"[INFO] embedding 字典大小: {len(emb_dict)}")
+        return emb_dict
+
+    # ---- 从 parquet 构建 ----
+    df = pd.read_parquet(emb_path, columns=["item_id", "feed_dtype", "text_embedding"])
 
     emb_dict = {}
-    for f in tqdm(files, desc="加载 embedding"):
-        df = pd.read_parquet(f, columns=["item_id", "feed_dtype", "text_embedding"])
-        for _, row in df.iterrows():
-            key = (row["feed_dtype"], str(row["item_id"]))
-            emb = np.array(row["text_embedding"], dtype=np.float32)
-            # L2 归一化
-            norm = np.linalg.norm(emb)
-            if norm > 1e-9:
-                emb = emb / norm
-            emb_dict[key] = emb
+    for _, row in tqdm(df.iterrows(), total=len(df), desc="加载 embedding"):
+        key = (row["feed_dtype"], str(row["item_id"]))
+        emb = np.array(row["text_embedding"], dtype=np.float32)
+        norm = np.linalg.norm(emb)
+        if norm > 1e-9:
+            emb = emb / norm
+        emb_dict[key] = emb
 
     print(f"[INFO] embedding 字典大小: {len(emb_dict)}")
+
+    # ---- 写缓存 ----
+    if cache_dir:
+        os.makedirs(cache_dir, exist_ok=True)
+        keys_list  = [[k[0], k[1]] for k in emb_dict]
+        matrix_arr = np.stack([emb_dict[k] for k in emb_dict], axis=0)
+        np.save(cache_matrix, matrix_arr)
+        with open(cache_keys, "w", encoding="utf-8") as f:
+            json.dump(keys_list, f, ensure_ascii=False)
+        print(f"[INFO] 缓存已写入: {cache_dir}")
+
     return emb_dict
 
 
 def get_query_embedding(seq_str, emb_dict):
-    """
-    从序列字符串解析历史 item，查表 mean pooling + L2 归一化。
-    返回 np.ndarray 或 None（序列为空/全部缺失时）。
-    """
+
     items = parse_seq(seq_str)
     embs = [emb_dict[k] for k in items if k in emb_dict]
     if not embs:
@@ -87,7 +111,7 @@ def main():
     # --------------------------------------------------------
     # Step 1: 加载 embedding 字典
     # --------------------------------------------------------
-    emb_dict = load_emb_dict(args.emb_path)
+    emb_dict = load_emb_dict(args.emb_path, cache_dir=args.emb_cache)
 
     # --------------------------------------------------------
     # Step 2: 读取 data parquet
@@ -117,6 +141,8 @@ def main():
     candidate_matrix = np.stack([emb_dict[k] for k in candidate_keys], axis=0)
     key2idx = {k: i for i, k in enumerate(candidate_keys)}
     max_k = max(topk_list)
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+    candidate_matrix_gpu = torch.tensor(candidate_matrix, dtype=torch.float32, device=device)
 
     # --------------------------------------------------------
     # Step 4: 逐批计算命中
@@ -148,18 +174,12 @@ def main():
             continue
 
         # [batch_valid, hidden_size] @ [hidden_size, num_candidates] → [batch_valid, num_candidates]
-        Q = np.stack(query_embs, axis=0)
-        scores = Q @ candidate_matrix.T  # 余弦相似度（均已 L2 归一化）
+        Q_gpu = torch.tensor(np.stack(query_embs, axis=0), dtype=torch.float32, device=device)
+        scores_gpu = Q_gpu @ candidate_matrix_gpu.T  # 余弦相似度（均已 L2 归一化）
 
-        # TopK（argpartition 加速）
-        n_cand = candidate_matrix.shape[0]
-        if n_cand <= max_k:
-            topk_indices_all = np.argsort(-scores, axis=1)
-        else:
-            part = np.argpartition(-scores, max_k, axis=1)[:, :max_k]
-            part_scores = scores[np.arange(len(query_embs))[:, None], part]
-            order = np.argsort(-part_scores, axis=1)
-            topk_indices_all = part[np.arange(len(query_embs))[:, None], order]
+        # TopK（torch.topk 在 GPU 上直接完成）
+        k_actual = min(max_k, candidate_matrix_gpu.shape[0])
+        topk_indices_all = torch.topk(scores_gpu, k=k_actual, dim=1).indices.cpu().numpy()
 
         for i, row in enumerate(valid_rows):
             iid_key   = (row["dtype"], row["iid"])
@@ -197,7 +217,7 @@ def main():
         "per_dtype": {},
     }
 
-    print("=" * 60)
+
     print("【全局 Hitrate】")
     for k in topk_list:
         hr = result["global"]["hitrate"][f"@{k}"]
@@ -218,13 +238,13 @@ def main():
         row_str += f"{cnt:>10}"
         print(row_str)
         result["per_dtype"][dtype_val] = dtype_result
-    print("=" * 60)
 
-    # 写入 JSON（与脚本同级目录）
-    output_json = os.path.join(os.path.dirname(os.path.abspath(__file__)), "result.json")
-    with open(output_json, "w", encoding="utf-8") as f:
+
+    # 写入 JSON
+    os.makedirs(os.path.dirname(os.path.abspath(args.output_path)), exist_ok=True)
+    with open(args.output_path, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)
-    print(f"\n[INFO] 结果已写入: {output_json}")
+    print(f"\n[INFO] 结果已写入: {args.output_path}")
 
 
 if __name__ == "__main__":

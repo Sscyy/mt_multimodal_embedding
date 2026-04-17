@@ -1,5 +1,4 @@
 import torch
-import torch.nn as nn
 import torch.nn.functional as F
 import torch.distributed as dist
 from torch.nn.parallel import DistributedDataParallel as DDP
@@ -90,26 +89,21 @@ class DistributedMRLTrainer:
         self,
         model,
         train_dataloader,
-        eval_dataloader,
         optimizer,
         scheduler,
         config,
-        evaluator=None,
         local_rank=None,
-        resume_from_checkpoint=None
     ):
 
         self.local_rank = local_rank if local_rank is not None else int(os.environ.get("LOCAL_RANK", 0))
         self.world_size = dist.get_world_size()
         self.global_rank = dist.get_rank()
         self.device = torch.device(f"cuda:{self.local_rank}")
-        
+
         self.model = model
         self.train_dataloader = train_dataloader
-        self.eval_dataloader = eval_dataloader
         self.optimizer = optimizer
         self.scheduler = scheduler
-        self.evaluator = evaluator
 
         # 保存配置
         self.config = config
@@ -118,8 +112,6 @@ class DistributedMRLTrainer:
         self.nesting_dims = config['nesting_dims']
         self.temperature = config.get('temperature', 0.07)
         self.log_interval = config.get('log_interval', 10)
-        self.save_interval = config.get('save_interval', 500)
-        self.eval_interval = config.get('eval_interval', 0.1)
 
         self.gc_num_steps = config.get('gc_num_steps', None)
         self.use_grad_cache = self.gc_num_steps is not None and self.gc_num_steps > 1
@@ -129,29 +121,11 @@ class DistributedMRLTrainer:
             logger.info(f"  有效 batch size: {effective_bs} "
                         f"(= {config.get('train_batch_size', 8)} × {self.gc_num_steps} steps × {self.world_size} GPUs)")
 
-        num_optimizer_steps_per_epoch = (
-            len(train_dataloader) // self.gc_num_steps
-            if self.use_grad_cache
-            else len(train_dataloader)
-        )
-        self.eval_step_interval = max(1, int(num_optimizer_steps_per_epoch * self.eval_interval))
-
-        # 全局已处理的 mini-batch 数（用于断点续传）
-        self.total_batches_processed = 0
-
         # 混合精度
         self.mixed_precision = config.get('mixed_precision', True)
         self.autocast_dtype = torch.bfloat16 if config.get('bf16', True) else torch.float16
 
-        # 目录
-        self.output_dir = config['output_dir']
-        os.makedirs(self.output_dir, exist_ok=True)
-
         self.global_step = 0
-        self.start_epoch = 0
-
-        if resume_from_checkpoint:
-            self._load_checkpoint(resume_from_checkpoint)
 
         # 应用 DDP 包装
         if self.world_size > 1:
@@ -166,55 +140,6 @@ class DistributedMRLTrainer:
     def is_main_process(self):
         """判断是否为主进程"""
         return self.global_rank == 0
-
-    def _load_checkpoint(self, checkpoint_path):
-        if not os.path.exists(checkpoint_path):
-            raise FileNotFoundError(f"检查点路径不存在: {checkpoint_path}")
-
-        logger.info(f"正在加载检查点: {checkpoint_path}")
-
-        try:
-            # 加载训练状态
-            state_file = os.path.join(checkpoint_path, 'training_state.pt')
-            if os.path.exists(state_file):
-                state = torch.load(state_file, map_location='cpu')
-
-                # 处理GPU数量变化（类似原作者逻辑）
-                saved_world_size = state.get('world_size', 1)
-                if saved_world_size != self.world_size:
-                    # 调整step：根据world_size比例缩放
-                    old_step = state['global_step']
-                    state['global_step'] = old_step * saved_world_size // self.world_size
-                    logger.info(f"GPU数量变化({saved_world_size}→{self.world_size})，global_step已从{old_step}转换为{state['global_step']}")
-
-                self.start_epoch = state['epoch']
-                self.global_step = state['global_step']
-                self.total_batches_processed = state.get('total_batches_processed', 0)
-
-                # 加载优化器状态
-                self.optimizer.load_state_dict(state['optimizer_state_dict'])
-
-                # 加载调度器状态
-                if self.scheduler is not None and state.get('scheduler_state_dict'):
-                    self.scheduler.load_state_dict(state['scheduler_state_dict'])
-
-                logger.info(f"✓ 训练状态已加载")
-                logger.info(f"  恢复 Epoch: {self.start_epoch + 1}")
-                logger.info(f"  恢复 Global Step: {self.global_step}")
-                logger.info(f"  恢复 Total Batches Processed: {self.total_batches_processed}")
-            else:
-                logger.warning(f"⚠️  未找到 training_state.pt，仅加载模型权重")
-
-            # 加载模型权重
-            model_to_load = self.get_unwrapped_model(self.model)
-            logger.info(f"正在从 {checkpoint_path} 加载模型权重...")
-            model_to_load.load_adapter(checkpoint_path, adapter_name="default", is_trainable=True)
-
-            logger.info(f"✓ 模型权重已加载")
-
-        except Exception as e:
-            logger.error(f"✗ 加载检查点失败: {e}")
-            raise
 
     def _forward_no_grad(self, inputs):
         inputs = {k: v.to(self.device) for k, v in inputs.items() if isinstance(v, torch.Tensor)}
@@ -474,7 +399,6 @@ class DistributedMRLTrainer:
         epoch_metrics['total_loss'] = 0
 
         epoch_start_time = time.time()
-        # 记录本 epoch 实际执行了多少次优化器更新
         optimizer_steps_this_epoch = 0
 
         # 只在主进程显示进度条
@@ -485,18 +409,10 @@ class DistributedMRLTrainer:
 
         if self.use_grad_cache:
             gc_n = self.gc_num_steps
-            pending_batches = []   
+            pending_batches = []
 
-            for batch_idx, batch in enumerate(pbar):
-
-                batches_processed_in_current_epoch = (
-                    self.total_batches_processed - epoch * len(self.train_dataloader)
-                )
-                if epoch == self.start_epoch and batch_idx < batches_processed_in_current_epoch:
-                    continue
-
+            for batch in pbar:
                 pending_batches.append(batch)
-                self.total_batches_processed += 1
 
                 # 未凑满一组，继续收集
                 if len(pending_batches) < gc_n:
@@ -506,19 +422,16 @@ class DistributedMRLTrainer:
                 loss_dict = self.train_step_grad_cache(pending_batches)
                 step_time = time.time() - step_start_time
 
-                pending_batches = []   # 清空缓冲区
+                pending_batches = []
                 self.global_step += 1
                 optimizer_steps_this_epoch += 1
 
-                # 累加指标
                 for key in loss_dict:
                     epoch_metrics[key] += loss_dict[key]
 
-                # 更新进度条
                 if self.is_main_process() and isinstance(pbar, tqdm):
                     pbar.set_postfix({'loss': f"{loss_dict['total_loss']:.4f}"})
 
-                # 记录日志
                 if self.global_step % self.log_interval == 0:
                     logger.info(f"Step {self.global_step}:")
                     logger.info(f"  总损失: {loss_dict['total_loss']:.4f}")
@@ -526,14 +439,6 @@ class DistributedMRLTrainer:
                         logger.info(f"  {dim}维损失: {loss_dict[f'loss_{dim}']:.4f}")
                     logger.info(f"  学习率: {self.optimizer.param_groups[0]['lr']:.6f}")
                     logger.info(f"  Step 耗时: {step_time:.2f}s")
-
-                # 定期评估
-                if self.eval_step_interval and self.global_step % self.eval_step_interval == 0:
-                    self._run_eval()
-
-                # 定期保存
-                if self.global_step % self.save_interval == 0:
-                    self._save_checkpoint_with_sync(epoch, batch_idx)
 
             # 处理 epoch 末尾不足 gc_num_steps 的剩余 mini-batch
             if len(pending_batches) > 0:
@@ -555,14 +460,7 @@ class DistributedMRLTrainer:
                     logger.info(f"  Step 耗时: {step_time:.2f}s")
 
         else:
-            for batch_idx, batch in enumerate(pbar):
-
-                batches_processed_in_current_epoch = (
-                    self.total_batches_processed - epoch * len(self.train_dataloader)
-                )
-                if epoch == self.start_epoch and batch_idx < batches_processed_in_current_epoch:
-                    continue
-
+            for batch in pbar:
                 step_start_time = time.time()
                 loss_dict = self.train_step(batch)
                 step_time = time.time() - step_start_time
@@ -570,15 +468,12 @@ class DistributedMRLTrainer:
                 for key in loss_dict:
                     epoch_metrics[key] += loss_dict[key]
 
-                self.total_batches_processed += 1
                 self.global_step += 1
                 optimizer_steps_this_epoch += 1
 
-                # 更新进度条
                 if self.is_main_process() and isinstance(pbar, tqdm):
                     pbar.set_postfix({'loss': f"{loss_dict['total_loss']:.4f}"})
 
-                # 记录日志
                 if self.global_step % self.log_interval == 0:
                     logger.info(f"Step {self.global_step}:")
                     logger.info(f"  总损失: {loss_dict['total_loss']:.4f}")
@@ -587,23 +482,7 @@ class DistributedMRLTrainer:
                     logger.info(f"  学习率: {self.optimizer.param_groups[0]['lr']:.6f}")
                     logger.info(f"  Step 耗时: {step_time:.2f}s")
 
-                # 定期评估
-                if self.eval_step_interval and self.global_step % self.eval_step_interval == 0:
-                    self._run_eval()
-
-                # 定期保存
-                if self.global_step % self.save_interval == 0:
-                    self._save_checkpoint_with_sync(epoch, batch_idx)
-
-        # 计算平均指标
         epoch_time = time.time() - epoch_start_time
-
-        # 同步所有进程的指标
-        if self.world_size > 1:
-            for key in epoch_metrics:
-                tensor = torch.tensor(epoch_metrics[key]).to(self.device)
-                dist.all_reduce(tensor, op=dist.ReduceOp.AVG)
-                epoch_metrics[key] = tensor.item()
 
         avg_loss = (
             epoch_metrics['total_loss'] / optimizer_steps_this_epoch
@@ -617,78 +496,6 @@ class DistributedMRLTrainer:
         logger.info(f"  吞吐量: {len(self.train_dataloader.dataset)/epoch_time:.2f} samples/s")
         logger.info(f"  平均总损失: {avg_loss:.4f}")
 
-
-    def _run_eval(self):
-        if self.evaluator is None:
-            return
-
-        try:
-            if self.is_main_process():
-                logger.info("")
-                logger.info(f"触发评估 (Step {self.global_step})")
-
-            self.model.eval()
-            torch.cuda.empty_cache()
-            import gc
-            gc.collect()
-
-            with torch.no_grad():
-                local_stats = self.evaluator.evaluate_with_stats(
-                    self.get_unwrapped_model(self.model),
-                    self.eval_dataloader,
-                    self.device
-                )
-
-            torch.cuda.empty_cache()
-            gc.collect()
-
-            if self.world_size > 1:
-                all_stats = [None] * self.world_size
-                dist.all_gather_object(all_stats, local_stats)
-
-                if self.is_main_process():
-                    avg_metrics = self.evaluator.aggregate_stats(all_stats)
-                    self.evaluator.log_metrics(avg_metrics, step=self.global_step)
-                    logger.info(f"✓ 评估完成 (Step {self.global_step})")
-                    logger.info(f"  已聚合 {self.world_size} 个 rank 的评估结果")
-            else:
-                eval_metrics = self.evaluator.evaluate(
-                    self.get_unwrapped_model(self.model),
-                    self.eval_dataloader,
-                    self.device
-                )
-                self.evaluator.log_metrics(eval_metrics, step=self.global_step)
-                if self.is_main_process():
-                    logger.info(f"✓ 评估完成 (Step {self.global_step})")
-
-        except Exception as e:
-            logger.error(f"✗ 评估失败 (Step {self.global_step}): {e}")
-            logger.error("继续训练...")
-
-        finally:
-            self.model.train()
-
-        if self.world_size > 1:
-            try:
-                dist.barrier()
-            except Exception as e:
-                logger.error(f"✗ [Rank {self.global_rank}] 评估后同步失败: {e}")
-                raise
-
-    def _save_checkpoint_with_sync(self, epoch, batch_idx):
-        if self.is_main_process():
-            logger.info(f"保存模型检查点 (Step {self.global_step})...")
-            try:
-                self.save_checkpoint(epoch, batch_idx)
-            except Exception as e:
-                logger.error(f"✗ 模型保存失败: {e}")
-
-        if self.world_size > 1:
-            try:
-                dist.barrier()
-            except Exception as e:
-                logger.error(f"✗ [Rank {self.global_rank}] 保存模型后同步失败: {e}")
-                raise
 
     def train(self, num_epochs):
         logger.info("="*80)
@@ -709,16 +516,8 @@ class DistributedMRLTrainer:
         if self.world_size > 1:
             dist.barrier()
 
-        for epoch in range(self.start_epoch, num_epochs):
+        for epoch in range(num_epochs):
             self.train_epoch(epoch)
-
-            # 每个 epoch 结束保存
-            if self.is_main_process():
-                logger.info(f"保存 Epoch {epoch+1} 检查点...")
-                try:
-                    self.save_checkpoint(epoch, -1)
-                except Exception as e:
-                    logger.error(f"✗ Epoch 检查点保存失败: {e}")
 
             # 同步所有进程
             if self.world_size > 1:
@@ -730,45 +529,6 @@ class DistributedMRLTrainer:
 
         if self.is_main_process():
             logger.info("训练完成!")
-            logger.info(f"最终模型保存在: {self.output_dir}")
-
-    def get_unwrapped_model(self, model):
-        return model.module if hasattr(model, 'module') else model
-
-    def save_checkpoint(self, epoch, batch_idx):
-        checkpoint_dir = os.path.join(
-            self.output_dir,
-            f'checkpoint_0.1b_train_v1_epoch{epoch+1}_step{self.global_step}'
-        )
-        os.makedirs(checkpoint_dir, exist_ok=True)
-
-        try:
-            # 获取原始模型
-            model_to_save = self.get_unwrapped_model(self.model)
-
-            # 保存模型
-            model_to_save.save_pretrained(checkpoint_dir)
-
-            # 保存训练状态
-            state_dict = {
-                'epoch': epoch,
-                'global_step': self.global_step,
-                'total_batches_processed': self.total_batches_processed,
-                'optimizer_state_dict': self.optimizer.state_dict(),
-                'scheduler_state_dict': self.scheduler.state_dict() if self.scheduler else None,
-                'config': self.config,
-                'world_size': self.world_size  # 保存world_size用于跨GPU恢复
-            }
-            torch.save(state_dict, os.path.join(checkpoint_dir, 'training_state.pt'))
-
-            # 清理显存和内存
-            del state_dict
-            torch.cuda.empty_cache()
-
-            logger.info(f"✓ 模型检查点已保存: {checkpoint_dir}")
-
-        except Exception as e:
-            logger.error(f"✗ 模型检查点保存失败: {e}")
 
     def cleanup(self):
         """清理分布式环境"""

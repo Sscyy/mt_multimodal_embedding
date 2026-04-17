@@ -3,58 +3,55 @@ import torch.distributed as dist
 from model.load_model import load_qwen_vl_model
 from dataset_func.loader import create_multimodal_dataloader
 from trainer.distributed_mrl_trainer import DistributedMRLTrainer
-from transformers import get_linear_schedule_with_warmup, get_cosine_schedule_with_warmup
+from transformers import get_cosine_schedule_with_warmup
 from runners.param import parse_args
 import os
 import glob
 from utils.logger import setup_logger, close_logger
 from utils.func import setup_seed
-from evaluator.recall_evaluator import RecallEvaluator
 from datetime import timedelta
 
 def get_model(args, local_rank, logger, is_main_process):
-    try:
-        logger.info("加载模型...")
 
-        model, processor = load_qwen_vl_model(args)
-        hidden_size = model.config.text_config.hidden_size
-        
-        model.cuda(local_rank)
+    logger.info("加载模型...")
 
-        print(f"模型初始化完成 模型所在设备是 {next(model.parameters()).device}")
-        
-        if is_main_process:
-            model_params = sum(p.numel() for p in model.parameters())
-            logger.info(f"✓ 模型加载完成 (隐藏层维度: {hidden_size})")
-            logger.info(f"  模型参数: {model_params:,}")
-            logger.info(f"  模型设备: {next(model.parameters()).device}")
-            
+    model, processor = load_qwen_vl_model(args)
+    hidden_size = model.config.text_config.hidden_size
+    
+    model.cuda(local_rank)
 
-            max_nesting_dim = max(args.mrl_nesting_dims)
-            if max_nesting_dim > hidden_size:
-                logger.warning(f"⚠️  警告: 最大嵌套维度 {max_nesting_dim} 超过了模型 hidden_size {hidden_size}")
-                logger.warning(f"  将自动裁剪 nesting_dims 到 hidden_size")
-                args.mrl_nesting_dims = [d for d in args.mrl_nesting_dims if d <= hidden_size]
+    print(f"模型初始化完成 模型所在设备是 {next(model.parameters()).device}")
+    
+    if is_main_process:
+        model_params = sum(p.numel() for p in model.parameters())
+        logger.info(f"✓ 模型加载完成 (隐藏层维度: {hidden_size})")
+        logger.info(f"  模型参数: {model_params:,}")
+        logger.info(f"  模型设备: {next(model.parameters()).device}")
+        
 
-            logger.info(f"  MRL 嵌套维度: {args.mrl_nesting_dims}")
+        max_nesting_dim = max(args.mrl_nesting_dims)
+        if max_nesting_dim > hidden_size:
+            logger.warning(f"⚠️  警告: 最大嵌套维度 {max_nesting_dim} 超过了模型 hidden_size {hidden_size}")
+            logger.warning(f"  将自动裁剪 nesting_dims 到 hidden_size")
+            args.mrl_nesting_dims = [d for d in args.mrl_nesting_dims if d <= hidden_size]
+
+        logger.info(f"  MRL 嵌套维度: {args.mrl_nesting_dims}")
+    
+    return model, processor
         
-        return model, processor
-        
-    except Exception as e:
-        logger.error(f"✗ 模型加载失败: {e}")
+
 
 def get_dataloader(args, processor, is_main_process, logger):
 
     train_files = glob.glob(args.dataset)
-    eval_files = glob.glob(args.eval_dataset)
-    
+
     if not train_files:
         raise ValueError(f"未找到训练数据: {args.dataset}")
 
     try:
         if is_main_process:
             logger.info("")
-        
+
         train_dataloader = create_multimodal_dataloader(
             processor=processor,
             data_files=train_files,
@@ -66,46 +63,15 @@ def get_dataloader(args, processor, is_main_process, logger):
             dataset_name="训练集",
             use_distributed=True
         )
-        
+
         if is_main_process:
             logger.info(f"✓ 训练集 DataLoader 创建完成")
-            
+
     except Exception as e:
         logger.error(f"✗ 训练集 DataLoader 创建失败: {e}")
         raise
 
-    eval_dataloader = None
-    evaluator = None
-    
-    if eval_files:
-        try:
-            eval_dataloader = create_multimodal_dataloader(
-                processor=processor,
-                data_files=eval_files,
-                batch_size=args.test_batch_size,
-                num_workers=args.num_workers_test,
-                file_type="parquet",
-                num_proc_map=16,
-                shuffle=False,
-                dataset_name="评测集",
-                use_distributed=True,  # 使用 DDP 分片
-                # max_samples=15000,
-            )
-  
-            logger.info(f"✓ 评测集 DataLoader 创建完成")
-
-            evaluator = RecallEvaluator(
-                nesting_dims=args.mrl_nesting_dims,
-                k_values=[1, 5, 10]
-            )
-        
-            logger.info(f"✓ 评估器创建完成")
-            
-        except Exception as e:
-            logger.error(f"✗ 评测集 DataLoader 创建失败: {e}")
-            raise
-
-    return train_dataloader, eval_dataloader, evaluator
+    return train_dataloader
     
 
 def main():
@@ -156,16 +122,15 @@ def main():
     model, processor = get_model(args, local_rank, logger, is_main_process)
 
     #  加载数据
-    train_dataloader, eval_dataloader, evaluator = get_dataloader(
-        args, processor, is_main_process, logger)
+    train_dataloader = get_dataloader(args, processor, is_main_process, logger)
 
 
     logger.info("配置优化器")
     
     optimizer = torch.optim.AdamW(model.parameters(), lr=args.learning_rate, weight_decay=0.01)
 
-    # 计算总优化步数（考虑梯度累积）
-    num_update_steps_per_epoch = len(train_dataloader) // args.gradient_accumulation_steps
+    # 计算总优化步数（考虑 GradCache 累积）
+    num_update_steps_per_epoch = len(train_dataloader) // args.gc_num_steps
     total_steps = num_update_steps_per_epoch * args.num_epochs
 
     scheduler = get_cosine_schedule_with_warmup(
@@ -184,18 +149,13 @@ def main():
 
     config = {
         'train_batch_size': args.train_batch_size,
-        'gradient_accumulation_steps': args.gradient_accumulation_steps,
+        'gc_num_steps': args.gc_num_steps,
         'nesting_dims': args.mrl_nesting_dims,
         'temperature': args.temperature,
         'log_interval': args.log_interval,
-        'save_interval': args.save_interval,
-        'eval_interval': 0.2,
         'mixed_precision': args.mixed_precision,
         'bf16': True,
         'max_grad_norm': 1.0,
-        'find_unused_parameters': False,
-        'output_dir': args.output_dir,
-        'log_dir': args.log_dir
     }
 
     if world_size > 1:
@@ -212,13 +172,10 @@ def main():
     trainer = DistributedMRLTrainer(
         model=model,
         train_dataloader=train_dataloader,
-        eval_dataloader=eval_dataloader,
         optimizer=optimizer,
         scheduler=scheduler,
         config=config,
-        evaluator=evaluator,
         local_rank=local_rank,
-        resume_from_checkpoint=args.resume_from_checkpoint
     )
 
 

@@ -161,9 +161,8 @@ def create_multimodal_dataloader(
         if not picture:
             item["has_valid_id"] = False
             item["all_pictures"] = []
-            item["text"] = ""
             return item
-        all_pictures = [picture] # + item.get("other_pictures", [])
+        all_pictures = [picture]
         feed_dtype = item['feed_dtype']
 
         if feed_dtype != "POI_WAIMAI":
@@ -174,7 +173,6 @@ def create_multimodal_dataloader(
             if item_id is None or math.isnan(float(item_id)):
                 item["has_valid_id"] = False
                 item["all_pictures"] = []  
-                item["text"] = ""  
                 return item
             item["has_valid_id"] = True
             item_id = int(float(item_id))
@@ -186,24 +184,6 @@ def create_multimodal_dataloader(
         item["all_pictures"] = all_pictures
 
         # 处理文本
-        title = item.get('title', '')
-        cate_name = item.get('cate_name', '')
-        brand_name = item.get('brand_name', '')
-
-        # 过滤掉 title、cate_name、brand_name 都为空的情况
-        if not (title.strip() or cate_name.strip() or brand_name.strip()):
-            item["has_valid_id"] = False
-            item["all_pictures"] = []
-            item["text"] = ""
-            return item
-
-        description = item.get('description', '')
-        if description.startswith('[['):
-            parsed_desc = menu_json_parse(description)
-            description = parsed_desc if parsed_desc else description
-        # text要再加上feed_dtype和bu_name
-        text = f'{title} {cate_name} {brand_name} {description}'
-        item['text'] = text
 
         return item
 

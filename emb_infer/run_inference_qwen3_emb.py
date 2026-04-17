@@ -2,7 +2,6 @@ import torch
 import numpy as np
 import os
 import glob
-import argparse
 from tqdm import tqdm
 from transformers import AutoTokenizer, AutoModel
 from peft import PeftModel
@@ -100,12 +99,7 @@ def build_dataloader(tokenizer, data_files, batch_size, num_workers,
 # ─────────────────────────────────────────────
 
 def load_model(checkpoint_path, base_model_path, device='cuda', raw_model=False):
-    """
-    加载 Qwen3-Embedding 模型与 tokenizer。
 
-    Qwen3-Embedding 是纯 decoder 文本模型，用 AutoTokenizer + AutoModel 加载。
-    tokenizer padding_side 设为 'left'（官方推荐），批量推理时最后 token 始终是有效 token。
-    """
     tokenizer = AutoTokenizer.from_pretrained(
         base_model_path,
         padding_side='left',
@@ -244,37 +238,25 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
 # 参数 & 入口
 # ─────────────────────────────────────────────
 
-def parse_args():
-    parser = argparse.ArgumentParser(
-        description="推理脚本（Qwen3-Embedding）：提取 embeddings（读预处理后 parquet）"
-    )
+# ─────────────────────────────────────────────
+# 配置（直接在此处修改）
+# ─────────────────────────────────────────────
 
-    parser.add_argument("--checkpoint_path", type=str, default=None,
-                        help="LoRA 检查点路径；与 --raw_model 二选一，raw_model 时可不填")
-    parser.add_argument("--base_model_path", type=str, required=True,
-                        help="Qwen3-Embedding 基础模型路径")
-    parser.add_argument("--data",            type=str, required=True,
-                        help="预处理后 parquet 路径（支持 glob，如 /path/*.parquet）")
-    parser.add_argument("--cache_dir",       type=str, required=True,
-                        help="Embedding 缓存输出目录")
-    parser.add_argument("--batch_size",      type=int, default=8)
-    parser.add_argument("--num_workers",     type=int, default=4)
-    parser.add_argument("--device",          type=str, default="cuda")
-    parser.add_argument("--raw_model",       action="store_true",
-                        help="直接使用基础模型，不加载 LoRA")
-    parser.add_argument("--max_length",      type=int, default=512,
-                        help="tokenizer 最大序列长度（默认 512）")
-    parser.add_argument("--instruction",     type=str, default="",
-                        help="拼在文本前的任务指令（Qwen3-Embedding 推荐格式），留空则不添加")
-
-    return parser.parse_args()
+CHECKPOINT_PATH = None          # LoRA 检查点路径；raw_model=True 时可不填
+BASE_MODEL_PATH = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-Embedding-0.6B"            # Qwen3-Embedding 基础模型路径
+DATA            = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/label_preprocessed/content/*.parquet"            # 预处理后 parquet 路径（支持 glob，如 /path/*.parquet）
+CACHE_DIR       = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_qwen3embedding"          # Embedding 缓存输出目录
+BATCH_SIZE      = 128
+NUM_WORKERS     = 30
+DEVICE          = "cuda"
+RAW_MODEL       = True         # True：直接使用基础模型，不加载 LoRA
+MAX_LENGTH      = 512           # tokenizer 最大序列长度
+INSTRUCTION     = ""            # 任务指令，留空则不添加
 
 
 def main():
-    args = parse_args()
-
-    if not args.raw_model and not args.checkpoint_path:
-        raise ValueError("非 raw_model 模式下必须通过 --checkpoint_path 指定 LoRA 检查点路径")
+    if not RAW_MODEL and not CHECKPOINT_PATH:
+        raise ValueError("非 raw_model 模式下必须指定 CHECKPOINT_PATH")
 
     # ── 分布式初始化 ──
     rank_env       = int(os.environ.get('RANK', -1))
@@ -292,16 +274,16 @@ def main():
         global_rank = 0
         local_rank  = 0
         world_size  = 1
-        device      = args.device
+        device      = DEVICE
 
     print(f'是否启动分布式：{is_distributed}, rank={global_rank}, world_size={world_size}')
 
     # ── 模型 ──
     model, tokenizer = load_model(
-        checkpoint_path=args.checkpoint_path,
-        base_model_path=args.base_model_path,
+        checkpoint_path=CHECKPOINT_PATH,
+        base_model_path=BASE_MODEL_PATH,
         device=device,
-        raw_model=args.raw_model,
+        raw_model=RAW_MODEL,
     )
     embedding_extractor = EmbeddingExtractor(
         model=model,
@@ -309,17 +291,17 @@ def main():
     )
 
     # ── DataLoader ──
-    data_files = glob.glob(args.data)
+    data_files = glob.glob(DATA)
     if not data_files:
-        raise FileNotFoundError(f"未找到匹配的 parquet 文件：{args.data}")
+        raise FileNotFoundError(f"未找到匹配的 parquet 文件：{DATA}")
 
     dataloader = build_dataloader(
         tokenizer=tokenizer,
         data_files=data_files,
-        batch_size=args.batch_size,
-        num_workers=args.num_workers,
-        instruction=args.instruction,
-        max_length=args.max_length,
+        batch_size=BATCH_SIZE,
+        num_workers=NUM_WORKERS,
+        instruction=INSTRUCTION,
+        max_length=MAX_LENGTH,
         rank=global_rank,
         world_size=world_size,
     )
@@ -328,14 +310,14 @@ def main():
     extract_and_save_embeddings(
         embedding_extractor=embedding_extractor,
         dataloader=dataloader,
-        cache_dir=args.cache_dir,
+        cache_dir=CACHE_DIR,
         global_rank=global_rank,
         flush_interval=500,
     )
 
     if global_rank == 0:
         print("✓ 推理完成！")
-        print(f"Embedding 分片已保存到: {args.cache_dir}/gpu*_chunk*.parquet")
+        print(f"Embedding 分片已保存到: {CACHE_DIR}/gpu*_chunk*.parquet")
 
     if is_distributed:
         dist.destroy_process_group()
