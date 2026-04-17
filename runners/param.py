@@ -23,7 +23,9 @@ def parse_args():
     # MRL 参数
     parser.add_argument("--mrl_nesting_dims", type=int, nargs='+', default=[32, 64, 128, 256, 512, 1024])
     parser.add_argument("--temperature", type=float, default=0.07)
-    
+    parser.add_argument("--ntp_loss_weight", type=float, default=0.0,
+                        help="NTP loss 权重，0.0 表示不使用 NTP loss")
+
     parser.add_argument("--log_interval", type=int, default=10)
     parser.add_argument("--mixed_precision", action="store_true")
     

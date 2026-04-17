@@ -146,12 +146,15 @@ def main():
         logger.info(f"  权重衰减: 0.01")
         logger.info(f"  总训练步数: {total_steps:,}")
         logger.info(f"  预热步数: {args.warmup_steps}")
+        if args.ntp_loss_weight > 0:
+            logger.info(f"  NTP Loss 权重: {args.ntp_loss_weight}")
 
     config = {
         'train_batch_size': args.train_batch_size,
         'gc_num_steps': args.gc_num_steps,
         'nesting_dims': args.mrl_nesting_dims,
         'temperature': args.temperature,
+        'ntp_loss_weight': args.ntp_loss_weight,
         'log_interval': args.log_interval,
         'mixed_precision': args.mixed_precision,
         'bf16': True,
