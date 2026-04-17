@@ -310,6 +310,17 @@ def create_multimodal_dataloader(
         original_len = len(dataset)
         dataset = dataset.select(range(min(max_samples, original_len)))
 
+    def preprocess_fn(item):
+        return {
+            "all_pictures": item["all_pictures"],
+            "content": item["content"],
+            "item_id": item.get("item_id"),
+            "feed_dtype": item.get("feed_dtype"),
+            "ntp_content": item.get("ntp_content", ""),
+        }
+
+    dataset.set_transform(preprocess_fn)
+
     # 封装 collate_fn 以传入 processor 和 return_raw_data
     def lambda_collate(batch):
         return collate_fn(batch, return_raw_data=return_raw_data)
