@@ -367,6 +367,8 @@ class DistributedMRLTrainer:
             image_inputs_list = []
             text_inputs_list  = []
 
+            ntp_loss_accum = 0.0
+
             for batch in batches:
                 img_inputs = {k: v.to(self.device) for k, v in batch['image_inputs'].items()
                               if isinstance(v, torch.Tensor)}
@@ -378,6 +380,12 @@ class DistributedMRLTrainer:
 
                 image_emb_list.append(self._forward_no_grad(img_inputs))
                 text_emb_list.append(self._forward_no_grad(txt_inputs))
+
+                if self.use_ntp:
+                    ntp_loss = self.compute_ntp_loss(batch['ntp_inputs'])
+                    scaled_ntp_loss = self.ntp_loss_weight * ntp_loss / len(batches)
+                    scaled_ntp_loss.backward()
+                    ntp_loss_accum += ntp_loss.item()
 
             # 拼接成大 batch embedding：[B * gc_num_steps, D]
             image_embeddings = torch.cat(image_emb_list, dim=0)
@@ -410,6 +418,9 @@ class DistributedMRLTrainer:
 
             if self.scheduler is not None:
                 self.scheduler.step()
+
+            if self.use_ntp:
+                loss_dict['ntp_loss'] = ntp_loss_accum / len(batches)
 
             return loss_dict
 
