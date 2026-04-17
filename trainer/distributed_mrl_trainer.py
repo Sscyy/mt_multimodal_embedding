@@ -287,23 +287,16 @@ class DistributedMRLTrainer:
 
     def compute_ntp_loss(self, ntp_inputs):
         inputs = {k: v.to(self.device) for k, v in ntp_inputs.items() if isinstance(v, torch.Tensor)}
+        # Remove 'labels' — we compute loss manually via causal shift
+        labels = inputs.pop('labels')
 
         if self.mixed_precision:
             with torch.amp.autocast(device_type='cuda', dtype=self.autocast_dtype):
-                outputs = self.model(
-                    input_ids=inputs['input_ids'],
-                    attention_mask=inputs['attention_mask'],
-                    return_dict=True,
-                )
+                outputs = self.model(**inputs, return_dict=True)
         else:
-            outputs = self.model(
-                input_ids=inputs['input_ids'],
-                attention_mask=inputs['attention_mask'],
-                return_dict=True,
-            )
+            outputs = self.model(**inputs, return_dict=True)
 
         logits = outputs.logits
-        labels = inputs['labels']
 
         shift_logits = logits[:, :-1, :].contiguous()
         shift_labels = labels[:, 1:].contiguous()
@@ -337,6 +330,7 @@ class DistributedMRLTrainer:
                 ntp_loss = self.compute_ntp_loss(batch['ntp_inputs'])
                 loss = loss + self.ntp_loss_weight * ntp_loss
                 loss_dict['ntp_loss'] = ntp_loss.item()
+                loss_dict['total_loss'] = loss.item()
 
             loss.backward()
 
@@ -441,6 +435,8 @@ class DistributedMRLTrainer:
 
         epoch_metrics = {f'loss_{dim}': 0 for dim in self.nesting_dims}
         epoch_metrics['total_loss'] = 0
+        if self.use_ntp:
+            epoch_metrics['ntp_loss'] = 0
 
         epoch_start_time = time.time()
         optimizer_steps_this_epoch = 0
