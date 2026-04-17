@@ -74,7 +74,7 @@ def create_multimodal_dataloader(
             return token_ids, label_ids
 
         batch_pics = [item["all_pictures"] for item in batch]
-        batch_texts = [item["text"] for item in batch]
+        batch_texts = [item["content"] for item in batch]
         batch_item_id = [item["item_id"] for item in batch]
         batch_feed_dtype = [item["feed_dtype"] for item in batch]
         batch_ntp_contents = [item.get("ntp_content", "") for item in batch]
@@ -290,17 +290,6 @@ def create_multimodal_dataloader(
             return False
 
 
-    def preprocess_fn(item):
-        all_pictures = item["all_pictures"]
-        text = item['content']
-        return {
-            "all_pictures": all_pictures,
-            "text": text,
-            "item_id": item.get('item_id'),
-            "feed_dtype": item.get('feed_dtype'),
-            "ntp_content": item.get('ntp_content', ''),
-        }
-
     # 加载数据集
     def get_processed_dataset(file_type, data_files, num_proc_map):
         dataset = load_dataset(file_type, data_files=data_files, split="train")
@@ -320,8 +309,6 @@ def create_multimodal_dataloader(
     if max_samples is not None:
         original_len = len(dataset)
         dataset = dataset.select(range(min(max_samples, original_len)))
-
-    dataset.set_transform(preprocess_fn)
 
     # 封装 collate_fn 以传入 processor 和 return_raw_data
     def lambda_collate(batch):
