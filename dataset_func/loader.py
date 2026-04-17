@@ -42,22 +42,10 @@ def create_multimodal_dataloader(
     logger.info(f"  - 数据预处理并行数: {num_proc_map}")
     logger.info(f"  - Shuffle: {shuffle}")
 
-    def preprocess_fn(item):
-
-        # 图片路径
-        all_pictures = item["all_pictures"]
-        # 这里只返回路径，实际图片加载在 collate_fn
-        text = item['text']
-        return {
-            "all_pictures": all_pictures,
-            "text": text,
-            "item_id": item.get('item_id'),
-            "feed_dtype": item.get('feed_dtype'),
-        }
 
     def collate_fn(batch, return_raw_data=False):
         batch_pics = [item["all_pictures"] for item in batch]
-        batch_texts = [item["text"] for item in batch]
+        batch_texts = [item["content"] for item in batch]
         batch_item_id = [item["item_id"] for item in batch]
         batch_feed_dtype = [item["feed_dtype"] for item in batch]
 
@@ -67,20 +55,12 @@ def create_multimodal_dataloader(
             # img_byte4 = Image.open(pics[0]).convert("RGB")
             images.append(pics[0])
 
-        # 只用主图还是全部图片
-        # if use_main_picture_only:
-        #     flat_images = [img_list[0] for img_list in images]
-        # else:
-        #     # 如果模型支持多图，可以直接传递 images
-        #     flat_images = images  # 注意：processor是否支持多张图片输入
-
-
         messages_batch = []
         messages_batch_text = []
         for text, image in zip(batch_texts, images):
             
             try:
-                text_tokens = processor.tokenizer(text,add_special_tokens=False,truncation=True,max_length=256,)
+                text_tokens = processor.tokenizer(text,add_special_tokens=False,truncation=True,max_length=512,)
                 text = processor.tokenizer.decode(text_tokens['input_ids'], skip_special_tokens = True)
             except:
                 text = text[:256] if len(text) > 256 else text
@@ -161,30 +141,29 @@ def create_multimodal_dataloader(
         if not picture:
             item["has_valid_id"] = False
             item["all_pictures"] = []
+            item["ntp_content"] = ""
             return item
         all_pictures = [picture]
         feed_dtype = item['feed_dtype']
 
-        if feed_dtype != "POI_WAIMAI":
-            item_id = item['item_id']
-            item["has_valid_id"] = True  
-        else:
-            item_id = item['poi_id']
-            if item_id is None or math.isnan(float(item_id)):
-                item["has_valid_id"] = False
-                item["all_pictures"] = []  
-                return item
-            item["has_valid_id"] = True
-            item_id = int(float(item_id))
+        pic_id = item['pic_id']
+        if pic_id is None or math.isnan(float(pic_id)):
+            item["has_valid_id"] = False
+            item["all_pictures"] = []
+            item["ntp_content"] = ""
+            return item
+        item["has_valid_id"] = True
+        pic_id = int(float(pic_id))
 
         all_pictures = [
-            getViewPath(item_id, feed_dtype, pic)
+            getViewPath(pic_id, feed_dtype, pic)
             for pic in all_pictures
         ]
         item["all_pictures"] = all_pictures
 
         # 处理文本
 
+        item["ntp_content"] = item.get("ntp_content", "")
         return item
 
     
@@ -209,6 +188,17 @@ def create_multimodal_dataloader(
             return False
 
 
+    def preprocess_fn(item):
+        all_pictures = item["all_pictures"]
+        text = item['content']
+        return {
+            "all_pictures": all_pictures,
+            "text": text,
+            "item_id": item.get('item_id'),
+            "feed_dtype": item.get('feed_dtype'),
+            "ntp_content": item.get('ntp_content', ''),
+        }
+
     # 加载数据集
     def get_processed_dataset(file_type, data_files, num_proc_map):
         dataset = load_dataset(file_type, data_files=data_files, split="train")
@@ -228,8 +218,6 @@ def create_multimodal_dataloader(
     if max_samples is not None:
         original_len = len(dataset)
         dataset = dataset.select(range(min(max_samples, original_len)))
-
-    dataset.set_transform(preprocess_fn)
 
     # 封装 collate_fn 以传入 processor 和 return_raw_data
     def lambda_collate(batch):
