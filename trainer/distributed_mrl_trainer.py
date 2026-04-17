@@ -415,6 +415,7 @@ class DistributedMRLTrainer:
 
             if self.use_ntp:
                 loss_dict['ntp_loss'] = ntp_loss_accum / len(batches)
+                loss_dict['total_loss'] = loss_dict['total_loss'] + self.ntp_loss_weight * loss_dict['ntp_loss']
 
             return loss_dict
 
