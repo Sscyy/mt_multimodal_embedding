@@ -15,11 +15,9 @@ export HF_DATASETS_CACHE="${HF_HOME}/datasets"
 export HF_MODULES_CACHE="${HF_HOME}/modules"
 
 
-
 MODEL_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-VL-2B-Instruct"
 
-TRAIN_DATASET_PATH='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/train_sample/20260128/'
-EVAL_DATASET_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/eval_sample"
+TRAIN_DATASET_PATH='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/train_sample_v2/'
 
 OUTPUT_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/output/mrl_distributed"
 LOG_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/logs/mrl_distributed"
@@ -52,21 +50,18 @@ echo "========================================================================"
 $LAUNCH_CMD -m runners.run_mrl_distributed \
     --pretrain_model_path "${MODEL_PATH}" \
     --dataset "${TRAIN_DATASET_PATH}*.parquet" \
-    --eval_dataset "${EVAL_DATASET_PATH}*.parquet" \
     --output_dir "${OUTPUT_DIR}" \
     --log_dir "${LOG_DIR}" \
     --num_epochs 1 \
     --train_batch_size 128 \
-    --test_batch_size 200 \
+    --gc_num_steps 4 \
     --num_workers_train 16 \
-    --num_workers_test 8 \
     --learning_rate 2e-4 \
     --warmup_steps 3000 \
-    --gradient_accumulation_steps 3 \
     --mrl_nesting_dims 16 32 64 128 512 2048 \
     --temperature 0.09 \
+    --ntp_loss_weight 0.2 \
     --log_interval 100 \
-    --save_interval 1000 \
     --mixed_precision \
     --use_gradient_checkpointing
 
