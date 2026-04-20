@@ -129,6 +129,10 @@ class DistributedMRLTrainer:
         self.mixed_precision = config.get('mixed_precision', True)
         self.autocast_dtype = torch.bfloat16 if config.get('bf16', True) else torch.float16
 
+        # 目录
+        self.output_dir = config['output_dir']
+        os.makedirs(self.output_dir, exist_ok=True)
+
         self.global_step = 0
 
         # 应用 DDP 包装
@@ -569,6 +573,11 @@ class DistributedMRLTrainer:
         for epoch in range(num_epochs):
             self.train_epoch(epoch)
 
+            # epoch 结束保存（只在主进程保存）
+            if self.is_main_process():
+                logger.info(f"保存 Epoch {epoch+1} 检查点...")
+                self.save_checkpoint(epoch)
+
             # 同步所有进程
             if self.world_size > 1:
                 try:
@@ -579,6 +588,33 @@ class DistributedMRLTrainer:
 
         if self.is_main_process():
             logger.info("训练完成!")
+            logger.info(f"模型已保存至: {self.output_dir}")
+
+    def get_unwrapped_model(self, model):
+        return model.module if hasattr(model, 'module') else model
+
+    def save_checkpoint(self, epoch):
+        checkpoint_dir = os.path.join(
+            self.output_dir,
+            f'checkpoint_epoch{epoch+1}_step{self.global_step}'
+        )
+        os.makedirs(checkpoint_dir, exist_ok=True)
+
+        model_to_save = self.get_unwrapped_model(self.model)
+        model_to_save.save_pretrained(checkpoint_dir)
+
+        state_dict = {
+            'epoch': epoch,
+            'global_step': self.global_step,
+            'optimizer_state_dict': self.optimizer.state_dict(),
+            'scheduler_state_dict': self.scheduler.state_dict() if self.scheduler else None,
+            'config': self.config,
+        }
+        torch.save(state_dict, os.path.join(checkpoint_dir, 'training_state.pt'))
+        del state_dict
+        torch.cuda.empty_cache()
+
+        logger.info(f"✓ 检查点已保存: {checkpoint_dir}")
 
     def cleanup(self):
         """清理分布式环境"""

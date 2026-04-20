@@ -159,6 +159,7 @@ def main():
         'mixed_precision': args.mixed_precision,
         'bf16': True,
         'max_grad_norm': 1.0,
+        'output_dir': args.output_dir,
     }
 
     if world_size > 1:
