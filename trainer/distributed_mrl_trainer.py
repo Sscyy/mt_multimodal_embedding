@@ -317,14 +317,15 @@ class DistributedMRLTrainer:
                 with torch.amp.autocast(device_type='cuda', dtype=self.autocast_dtype):
                     image_embeddings = self.extract_embedding(image_inputs)
                     text_embeddings = self.extract_embedding(text_inputs)
+                    if self.world_size > 1:
+                        dist.barrier()
+                    loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
             else:
                 image_embeddings = self.extract_embedding(image_inputs)
                 text_embeddings = self.extract_embedding(text_inputs)
-
-            if self.world_size > 1:
-                dist.barrier()
-
-            loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
+                if self.world_size > 1:
+                    dist.barrier()
+                loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
 
             if self.use_ntp:
                 ntp_loss = self.compute_ntp_loss(batch['ntp_inputs'])

@@ -26,7 +26,6 @@ def create_multimodal_dataloader(
     use_distributed=False,  # 是否使用分布式采样
     max_samples=None,  # 最大样本数，用于限制数据集大小
     return_raw_data=False,  # 是否返回原始文本和图片路径
-    # use_main_picture_only=True
 ):
 
     logger.info(f"开始创建 {dataset_name} DataLoader")
@@ -45,11 +44,6 @@ def create_multimodal_dataloader(
 
     def collate_fn(batch, return_raw_data=False):
         def build_ntp_label_ids(ntp_content_str, tokenizer):
-            """
-            Parse ntp_content (format: Q1\tA1|||Q2\tA2|||...) into token_ids and label_ids.
-            question tokens get label=-100, answer tokens get label=their own token id.
-            Returns (token_ids: list[int], label_ids: list[int])
-            """
             if not ntp_content_str:
                 return [], []
 
@@ -74,10 +68,10 @@ def create_multimodal_dataloader(
             return token_ids, label_ids
 
         batch_pics = [item["all_pictures"] for item in batch]
-        batch_texts = [item["content"] for item in batch]
+        batch_texts = [item["text"] for item in batch]
         batch_item_id = [item["item_id"] for item in batch]
         batch_feed_dtype = [item["feed_dtype"] for item in batch]
-        batch_ntp_contents = [item.get("ntp_content", "") for item in batch]
+        batch_ntp_contents = [item["ntp_content"] for item in batch]
 
         # 加载图片
         images = []
@@ -93,7 +87,7 @@ def create_multimodal_dataloader(
                 text_tokens = processor.tokenizer(text,add_special_tokens=False,truncation=True,max_length=512,)
                 text = processor.tokenizer.decode(text_tokens['input_ids'], skip_special_tokens = True)
             except:
-                text = text[:256] if len(text) > 256 else text
+                text = text[:512] if len(text) > 512 else text
             
 
             messages_text = [
@@ -290,6 +284,17 @@ def create_multimodal_dataloader(
             return False
 
 
+    def preprocess_fn(item):
+        all_pictures = item["all_pictures"]
+        text = item['content']
+        return {
+            "all_pictures": all_pictures,
+            "text": text,
+            "item_id": item.get('item_id'),
+            "feed_dtype": item.get('feed_dtype'),
+            "ntp_content": item.get('ntp_content', ''),
+        }
+
     # 加载数据集
     def get_processed_dataset(file_type, data_files, num_proc_map):
         dataset = load_dataset(file_type, data_files=data_files, split="train")
@@ -309,15 +314,6 @@ def create_multimodal_dataloader(
     if max_samples is not None:
         original_len = len(dataset)
         dataset = dataset.select(range(min(max_samples, original_len)))
-
-    def preprocess_fn(item):
-        return {
-            "all_pictures": item["all_pictures"],
-            "content": item["content"],
-            "item_id": item.get("item_id"),
-            "feed_dtype": item.get("feed_dtype"),
-            "ntp_content": item.get("ntp_content", ""),
-        }
 
     dataset.set_transform(preprocess_fn)
 
@@ -354,7 +350,7 @@ def create_multimodal_dataloader(
             shuffle=(shuffle and sampler is None),
             collate_fn=lambda_collate,
             num_workers=num_workers,
-            #drop_last=True,
+            drop_last=True,
         )
         logger.info(f"  ✓ {dataset_name} DataLoader: 总样本数={len(dataset):,}, Batch数={len(dataloader):,}, Workers={num_workers}")
 
