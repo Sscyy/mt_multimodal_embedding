@@ -389,7 +389,11 @@ class DistributedMRLTrainer:
             if self.world_size > 1:
                 dist.barrier()
 
-            loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
+            if self.mixed_precision:
+                with torch.amp.autocast(device_type='cuda', dtype=self.autocast_dtype):
+                    loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
+            else:
+                loss, loss_dict = self.mrl_contrastive_loss(image_embeddings, text_embeddings)
             loss.backward()
 
             mini_batch_size = image_emb_list[0].shape[0]

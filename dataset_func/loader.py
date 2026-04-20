@@ -79,17 +79,19 @@ def create_multimodal_dataloader(
             # img_byte4 = Image.open(pics[0]).convert("RGB")
             images.append(pics[0])
 
-        messages_batch = []
-        messages_batch_text = []
-        for text, image in zip(batch_texts, images):
-            
+        # 先统一截断文本，三路输入共用同一份截断后的文本
+        truncated_texts = []
+        for text in batch_texts:
             try:
-                text_tokens = processor.tokenizer(text,add_special_tokens=False,truncation=True,max_length=512,)
-                text = processor.tokenizer.decode(text_tokens['input_ids'], skip_special_tokens = True)
+                text_tokens = processor.tokenizer(text, add_special_tokens=False, truncation=True, max_length=512)
+                text = processor.tokenizer.decode(text_tokens['input_ids'], skip_special_tokens=True)
             except:
                 text = text[:512] if len(text) > 512 else text
-            
+            truncated_texts.append(text)
 
+        messages_batch = []
+        messages_batch_text = []
+        for text, image in zip(truncated_texts, images):
             messages_text = [
                 {
                     "role": "user",
@@ -100,13 +102,11 @@ def create_multimodal_dataloader(
             ]
             messages_batch_text.append(messages_text)
 
-
-
             messages = [
                 {
                     "role": "user",
                     "content": [
-                        {"type": "image","image": image}
+                        {"type": "image", "image": image}
                     ]
                 }
             ]
@@ -117,7 +117,7 @@ def create_multimodal_dataloader(
         ntp_answer_token_ids_list = []
         ntp_answer_label_ids_list = []
 
-        for text, image, ntp_content in zip(batch_texts, images, batch_ntp_contents):
+        for text, image, ntp_content in zip(truncated_texts, images, batch_ntp_contents):
             messages_ntp = [
                 {
                     "role": "user",
