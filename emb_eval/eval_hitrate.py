@@ -15,14 +15,15 @@ _SEQ_PATTERN = re.compile(r'^([A-Z_]+)-(-?)(\d+)$')
 # 配置区：所有参数在此处修改
 # ============================================================
 class Args:
-    emb_path   = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_qwen3vl2b"  # embedding parquet glob 路径
-    data_path  = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/hitrate/order_raw_data"  # data parquet 目录路径
-    seq_col    = "order_seq"                       # 历史序列字段名，click 用 click_seq，order 用 order_seq
+    emb_path   = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb/qwen3embedding"  # embedding parquet glob 路径
+    data_path  = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/hitrate/click_raw_data"  # data parquet 目录路径
+    seq_col    = "click_seq"                       # 历史序列字段名，click 用 click_seq，order 用 order_seq
+    query_mode = "last"                            # query 构建方式：mean=mean pooling，last=序列最近一个item
     topk       = "10,20,50,200"                        # 逗号分隔的 K 值列表
     batch_size = 1000                              # 每批处理的样本数
     # emb_cache  = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_cache"  # 缓存目录，None 则不使用缓存
     emb_cache = None
-    output_path = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/results/hitrate_order_qwen3vl2b_result.json"  # 结果 JSON 输出路径
+    output_path = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/results/hitrate_click_qwen3embedding_last_result.json"  # 结果 JSON 输出路径
 # ============================================================
 
 
@@ -90,23 +91,26 @@ def load_emb_dict(emb_path, cache_dir=None):
     return emb_dict
 
 
-def get_query_embedding(seq_str, emb_dict):
+def get_query_embedding(seq_str, emb_dict, mode="mean"):
 
     items = parse_seq(seq_str)
     embs = [emb_dict[k] for k in items if k in emb_dict]
     if not embs:
         return None
-    mean_emb = np.mean(embs, axis=0).astype(np.float32)
-    norm = np.linalg.norm(mean_emb)
+    if mode == "last":
+        emb = embs[0].astype(np.float32)
+    else:
+        emb = np.mean(embs, axis=0).astype(np.float32)
+    norm = np.linalg.norm(emb)
     if norm < 1e-9:
         return None
-    return mean_emb / norm
+    return emb / norm
 
 
 def main():
     args = parse_args()
     topk_list = [int(k) for k in args.topk.split(",")]
-    print(f"[INFO] 计算 Hitrate@{topk_list}")
+    print(f"[INFO] 计算 Hitrate@{topk_list}，query_mode={args.query_mode}")
 
     # --------------------------------------------------------
     # Step 1: 加载 embedding 字典
@@ -163,7 +167,7 @@ def main():
             if iid_key not in key2idx:
                 skipped += 1
                 continue
-            q_emb = get_query_embedding(row[args.seq_col], emb_dict)
+            q_emb = get_query_embedding(row[args.seq_col], emb_dict, mode=args.query_mode)
             if q_emb is None:
                 skipped += 1
                 continue
@@ -204,6 +208,7 @@ def main():
     result = {
         "metric": "hitrate",
         "seq_col": args.seq_col,
+        "query_mode": args.query_mode,
         "topk": topk_list,
         "global": {
             "total": int(global_total),

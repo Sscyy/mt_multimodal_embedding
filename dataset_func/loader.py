@@ -83,10 +83,10 @@ def create_multimodal_dataloader(
         truncated_texts = []
         for text in batch_texts:
             try:
-                text_tokens = processor.tokenizer(text, add_special_tokens=False, truncation=True, max_length=512)
+                text_tokens = processor.tokenizer(text, add_special_tokens=False, truncation=True, max_length=256)
                 text = processor.tokenizer.decode(text_tokens['input_ids'], skip_special_tokens=True)
             except:
-                text = text[:512] if len(text) > 512 else text
+                text = text[:256] if len(text) > 256 else text
             truncated_texts.append(text)
 
         messages_batch = []

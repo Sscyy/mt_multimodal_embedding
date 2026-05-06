@@ -1,9 +1,10 @@
 import torch
+import torch.nn.functional as F
 import numpy as np
 import os
 import glob
 from tqdm import tqdm
-from transformers import Blip2Processor, Blip2Model
+from transformers import Blip2ForImageTextRetrieval, AutoTokenizer
 import pyarrow as pa
 import pyarrow.parquet as pq
 from datasets import load_dataset
@@ -29,7 +30,7 @@ FLUSH_INTERVAL = 500
 # Dataset / DataLoader
 # ─────────────────────────────────────────────
 
-def build_dataloader(processor, data_files, batch_size, num_workers,
+def build_dataloader(tokenizer, data_files, batch_size, num_workers,
                      max_length, rank=0, world_size=1):
 
     if world_size > 1:
@@ -48,9 +49,9 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         batch_feed_dtypes = [item.get('feed_dtype') for item in batch]
         batch_contents    = [item.get('content')    for item in batch]
 
-        # BLIP2 用 processor 做 tokenize，仅文本模式（无图片）
-        encoded = processor(
-            text=list(batch_contents),
+        # 用 BertTokenizer 做 tokenize（blip2-itm Q-Former 文本侧用 BERT vocab）
+        encoded = tokenizer(
+            list(batch_contents),
             return_tensors='pt',
             padding=True,
             truncation=True,
@@ -82,21 +83,21 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
 
 def load_model(base_model_path, device='cuda'):
     """
-    加载 BLIP2-ITM-ViT-G 模型与 processor。
-    使用 Blip2Model（包含 vision encoder + Q-Former + language model）。
-    推理时只用文本，经 get_text_features 走 language model encoder，
-    对最后一层所有 token 做 attention_mask weighted mean pooling 得到 embedding。
+    加载 Blip2ForImageTextRetrieval（ITM 专用类，含完整 Q-Former + text_projection 权重）。
+    文本 embedding 走 ITC 分支：
+      input_ids → Q-Former embeddings → Q-Former encoder (query_length=0) → [CLS] → text_projection → L2 norm
+    输出维度 256，与图像 embedding 同空间，可直接做余弦相似度。
     """
-    processor = Blip2Processor.from_pretrained(base_model_path)
+    tokenizer = AutoTokenizer.from_pretrained(base_model_path)
 
-    model = Blip2Model.from_pretrained(
+    model = Blip2ForImageTextRetrieval.from_pretrained(
         base_model_path,
         torch_dtype=torch.float16,
     )
 
     model = model.to(device)
     model.eval()
-    return model, processor
+    return model, tokenizer
 
 
 # ─────────────────────────────────────────────
@@ -111,25 +112,27 @@ class EmbeddingExtractor:
 
     def extract_embedding(self, inputs: dict) -> np.ndarray:
         with torch.no_grad():
-            inputs = {k: v.to(self.device) if isinstance(v, torch.Tensor) else v
-                      for k, v in inputs.items()}
+            input_ids      = inputs['input_ids'].to(self.device)
+            attention_mask = inputs['attention_mask'].to(self.device)
 
-            # 仅文本模式：get_text_features 走 language model encoder
-            # 返回 BaseModelOutputWithPooling，last_hidden_state: [B, seq_len, D]
-            text_outputs = self.model.get_text_features(
-                input_ids=inputs['input_ids'],
-                attention_mask=inputs.get('attention_mask'),
+            # Step 1: input_ids → Q-Former BERT-style embeddings（Q-Former 保持 fp32）
+            query_embeds = self.model.embeddings(input_ids=input_ids)  # [B, seq_len, 768]
+
+            # Step 2: 走 Q-Former encoder，query_length=0 表示纯文本模式（无 query token）
+            text_outputs = self.model.qformer(
+                query_embeds=query_embeds,
+                query_length=0,
+                attention_mask=attention_mask,
             )
 
-            last_hidden = text_outputs.last_hidden_state  # [B, seq_len, D]
+            # Step 3: 取 [CLS] token，经 text_projection 投影后 L2 归一化 → [B, 256]
+            cls_hidden = text_outputs.last_hidden_state[:, 0, :]  # [B, 768]
+            text_emb = F.normalize(
+                self.model.text_projection(cls_hidden.to(self.model.text_projection.weight.dtype)),
+                dim=-1,
+            )  # [B, 256]
 
-            # attention_mask weighted mean pooling，排除 padding token
-            attention_mask = inputs['attention_mask']     # [B, seq_len]
-            mask = attention_mask.unsqueeze(-1).to(last_hidden.dtype)  # [B, seq_len, 1]
-            pooled = (last_hidden * mask).sum(dim=1) / mask.sum(dim=1).clamp(min=1e-9)
-            # pooled: [B, D]
-
-        return pooled.float().cpu().numpy()
+        return text_emb.float().cpu().numpy()
 
 
 # ─────────────────────────────────────────────
@@ -182,7 +185,7 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
         tqdm(dataloader, desc=f"[Rank {global_rank}] 提取", disable=(global_rank != 0))
     ):
         model_inputs = batch['model_inputs']
-        emb_np = embedding_extractor.extract_embedding(model_inputs)   # [B, D] float32
+        emb_np = embedding_extractor.extract_embedding(model_inputs)   # [B, 256] float32
 
         item_ids_list    = batch.get('item_id',    [])
         feed_dtypes_list = batch.get('feed_dtype', [])
@@ -231,7 +234,7 @@ def main():
     print(f'是否启动分布式：{is_distributed}, rank={global_rank}, world_size={world_size}')
 
     # ── 模型 ──
-    model, processor = load_model(
+    model, tokenizer = load_model(
         base_model_path=BASE_MODEL_PATH,
         device=device,
     )
@@ -243,7 +246,7 @@ def main():
         raise FileNotFoundError(f"未找到匹配的 parquet 文件：{PREPROCESSED_DIR}/*.parquet")
 
     dataloader = build_dataloader(
-        processor=processor,
+        tokenizer=tokenizer,
         data_files=data_files,
         batch_size=BATCH_SIZE,
         num_workers=NUM_WORKERS,

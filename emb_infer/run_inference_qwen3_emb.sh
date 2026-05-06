@@ -8,8 +8,8 @@ PROJECT_ROOT=$(dirname "$SCRIPT_DIR")
 export PYTHONPATH="${PROJECT_ROOT}:${PYTHONPATH}"
 
 # HuggingFace 缓存路径（远端存储）
-export HF_HOME="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/cache"
-export HF_DATASETS_CACHE="${HF_HOME}/datasets"
+# export HF_HOME="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/cache"
+# export HF_DATASETS_CACHE="${HF_HOME}/datasets"
 
 pip3 install -r requirements.txt -i https://pip.sankuai.com/simple
 
@@ -28,4 +28,4 @@ echo "开始infer"
 
 LAUNCH_CMD=$(python3 "${PROJECT_ROOT}/hope_easy_job/hope_torch_distributed_launch.py")
 
-$LAUNCH_CMD -m emb_infer.run_inference_qwen3_emb 
+$LAUNCH_CMD -m emb_infer.run_inference_blip2_itm_vitg

@@ -16,13 +16,13 @@ _SEQ_PATTERN = re.compile(r'^([A-Z_]+)-(-?)(\d+)$')
 # 配置区：所有参数在此处修改
 # ============================================================
 class Args:
-    emb_path   = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_qwen3embedding"  # embedding parquet glob 路径
+    emb_path   = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb/main_v2"  # embedding parquet glob 路径
     data_path  = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/auc/order_raw_data"  # data parquet 目录路径
     seq_col    = "order_seq"                       # 历史序列字段名，click 用 click_seq，order 用 order_seq
     batch_size = 1000                              # 每批处理的样本数
     # emb_cache  = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_cache" 
     emb_cache  = None                               # embedding 缓存目录（与 hitrate 一致）
-    output_path = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/results/auc_order_qwen3embedding_result.json"  # 结果 JSON 输出路径
+    output_path = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/results/auc_order_main_v2_result.json"  # 结果 JSON 输出路径
 # ============================================================
 
 

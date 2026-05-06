@@ -7,11 +7,12 @@ from pyspark.sql.functions import col, struct, when
 # 配置
 # ─────────────────────────────────────────────
 DT = '20260331'
-OUTPUT_HDFS = 'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/mllm_data_test/train_sample_v2_content'
+OUTPUT_HDFS = 'file:///mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/preprocessed_data/last1'
 
 DATA_SQL = f"""
-SELECT *
-FROM `parquet`.`viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/mllm_data_test/train_sample_v2`
+select *
+from  ba_dealrank.dwd_multi_dtype_multimodal_embedding_feature_data
+where feed_dtype = 'FILM'
 
 """
 
@@ -80,7 +81,7 @@ data = data.select(
     col('content'),
     col('ntp_content'),
     col('picture'),
-    col('pic_id')
+    # col('pic_id')
 )
 
 # 写回

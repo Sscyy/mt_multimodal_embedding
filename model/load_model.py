@@ -27,8 +27,8 @@ def load_qwen_vl_model(args):
 
     # --- 使用LoRA微调 ---
     peft_config = LoraConfig(
-        r=64,
-        lora_alpha=128,
+        r=16,
+        lora_alpha=32,
         target_modules=["q_proj", "v_proj", "k_proj", "o_proj", 'gate_proj', 'up_proj', 'down_proj'],
         lora_dropout=0.05,
         bias="none",

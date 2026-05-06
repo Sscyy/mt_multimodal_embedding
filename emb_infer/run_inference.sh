@@ -12,7 +12,7 @@ export HF_HOME="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan
 export HF_DATASETS_CACHE="${HF_HOME}/datasets"
 
 # 配置参数
-CHECKPOINT_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/Tokenizer/mt_mllm_pretrain/output/mrl_distributed/checkpoint_0.1b_train_v1_epoch1_step9333"
+CHECKPOINT_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/Tokenizer/mt_mllm_pretrain/output/mrl_distributed/checkpoint_epoch1_step22273"
 BASE_MODEL_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-VL-2B-Instruct"
 RAW_DATA='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/raw_data/300million/*.parquet'
 
@@ -32,7 +32,7 @@ export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 DEVICE="cuda"
 
-CACHE_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_qwen3vl2b"
+CACHE_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb/main_v2"
 
 
 # 从 AFO_SPEC 解析 node_rank 和 num_nodes（与 hope_torch_distributed_launch.py 同源）
@@ -65,5 +65,4 @@ $LAUNCH_CMD -m emb_infer.run_inference \
     --cache_dir $CACHE_DIR \
     --batch_size 128 \
     --num_workers 16 \
-    --device $DEVICE \
-    --raw_model
+    --device $DEVICE 

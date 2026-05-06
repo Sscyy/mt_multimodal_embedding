@@ -52,7 +52,7 @@ def build_dataloader(tokenizer, data_files, batch_size, num_workers,
         print(f"[Rank {rank}] shard 后大小: {len(dataset):,}")
 
     def collate_fn(batch):
-        batch_pictures    = [item.get('picture')    for item in batch]
+        # batch_pictures    = [item.get('picture')    for item in batch]
         batch_item_ids    = [item.get('item_id')    for item in batch]
         batch_feed_dtypes = [item.get('feed_dtype') for item in batch]
         batch_contents    = [item.get('content')    for item in batch]
@@ -79,7 +79,7 @@ def build_dataloader(tokenizer, data_files, batch_size, num_workers,
             'model_inputs': encoded,        # input_ids / attention_mask
             'item_id':      batch_item_ids,
             'feed_dtype':   batch_feed_dtypes,
-            'picture':      batch_pictures,
+            # 'picture':      batch_pictures,
             'content':      batch_contents,
         }
 
@@ -171,14 +171,14 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
     schema = pa.schema([
         ('item_id',        pa.string()),
         ('feed_dtype',     pa.string()),
-        ('picture',        pa.string()),
+        # ('picture',        pa.string()),
         ('content',        pa.string()),
         ('text_embedding', pa.list_(pa.float32())),
     ])
 
     item_ids_buf    = []
     feed_dtypes_buf = []
-    pictures_buf    = []
+    # pictures_buf    = []
     contents_buf    = []
     text_emb_buf    = []
     total_samples   = 0
@@ -191,7 +191,7 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
         table = pa.table({
             'item_id':        item_ids_buf,
             'feed_dtype':     feed_dtypes_buf,
-            'picture':        pictures_buf,
+            # 'picture':        pictures_buf,
             'content':        contents_buf,
             'text_embedding': text_emb_buf,
         }, schema=schema)
@@ -200,7 +200,7 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
 
         item_ids_buf.clear()
         feed_dtypes_buf.clear()
-        pictures_buf.clear()
+        # pictures_buf.clear()
         contents_buf.clear()
         text_emb_buf.clear()
         chunk_idx += 1
@@ -213,13 +213,13 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
 
         item_ids_list    = batch.get('item_id',    [])
         feed_dtypes_list = batch.get('feed_dtype', [])
-        pictures_list    = batch.get('picture',    [])
+        # pictures_list    = batch.get('picture',    [])
         contents_list    = batch.get('content',    [])
 
         for i in range(emb_np.shape[0]):
             item_ids_buf.append(str(item_ids_list[i]))
             feed_dtypes_buf.append(feed_dtypes_list[i])
-            pictures_buf.append(pictures_list[i] if pictures_list else None)
+            # pictures_buf.append(pictures_list[i] if pictures_list else None)
             contents_buf.append(contents_list[i] if contents_list else None)
             text_emb_buf.append(emb_np[i].tolist())
 
@@ -244,8 +244,8 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
 
 CHECKPOINT_PATH = None          # LoRA 检查点路径；raw_model=True 时可不填
 BASE_MODEL_PATH = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-Embedding-0.6B"            # Qwen3-Embedding 基础模型路径
-DATA            = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/label_preprocessed/content/*.parquet"            # 预处理后 parquet 路径（支持 glob，如 /path/*.parquet）
-CACHE_DIR       = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb_qwen3embedding"          # Embedding 缓存输出目录
+DATA            = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/preprocessed_data/last_poi_waimai/*.parquet"            # 预处理后 parquet 路径（支持 glob，如 /path/*.parquet）
+CACHE_DIR       = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/final_emb/last_extra_poi_waimai"          # Embedding 缓存输出目录
 BATCH_SIZE      = 128
 NUM_WORKERS     = 30
 DEVICE          = "cuda"

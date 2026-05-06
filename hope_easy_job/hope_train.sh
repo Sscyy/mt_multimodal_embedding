@@ -20,7 +20,7 @@ MODEL_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/model
 TRAIN_DATASET_PATH='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mllm_data_test/train_sample_v2/'
 
 OUTPUT_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/output/mrl_distributed"
-LOG_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/logs/mrl_distributed"
+LOG_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/mt_mllm_pretrain/logs/mrl_distributed_v2"
 
 pip3 install -r requirements.txt -i https://pip.sankuai.com/simple
 
@@ -53,10 +53,10 @@ $LAUNCH_CMD -m runners.run_mrl_distributed \
     --output_dir "${OUTPUT_DIR}" \
     --log_dir "${LOG_DIR}" \
     --num_epochs 1 \
-    --train_batch_size 128 \
+    --train_batch_size 32 \
     --gc_num_steps 4 \
     --num_workers_train 16 \
-    --learning_rate 2e-4 \
+    --learning_rate 1e-4 \
     --warmup_steps 3000 \
     --mrl_nesting_dims 16 32 64 128 512 2048 \
     --temperature 0.09 \

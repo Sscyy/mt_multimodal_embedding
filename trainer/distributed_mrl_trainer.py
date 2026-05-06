@@ -390,6 +390,11 @@ class DistributedMRLTrainer:
             image_embeddings = torch.cat(image_emb_list, dim=0)
             text_embeddings  = torch.cat(text_emb_list,  dim=0)
 
+            # torch.cat 产生的是非叶子节点，backward 后 .grad 默认为 None
+            # 必须显式 retain_grad() 才能在 backward 后读取梯度
+            image_embeddings.retain_grad()
+            text_embeddings.retain_grad()
+
             if self.world_size > 1:
                 dist.barrier()
 
