@@ -20,7 +20,7 @@ FROM (
     WHERE dt = '20260409'
       AND label IN (0, 1)   -- 仅保留曝光(0)和点击(1)，排除转化(3,5)
 )
-WHERE rn <= 2400000
+WHERE rn <= 6000000
 """)
 
 
@@ -85,9 +85,9 @@ JOIN test_data AS t
 # ============================================================
 
 df_feature.write.mode('overwrite').parquet(
-    'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/click/all_items'
+    'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/click/all_items_600w'
 )
 
 df.write.mode('overwrite').parquet(
-    'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/click/data'
+    'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/click/data_600w'
 )

@@ -13,7 +13,7 @@ FROM (
     WHERE dt = '20260409'
       AND label IN (3, 5)   -- 仅保留转化样本
 )
-WHERE rn <= 1200000
+WHERE rn <= 6000000
 """)
 
 
@@ -72,6 +72,6 @@ from(
     
 """)
 
-df_feature.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/order/all_items')
+df_feature.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/order/all_items_600w')
 
-df.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/order/data')
+df.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/order/data_600w')

@@ -2,18 +2,14 @@ from pyspark.sql.functions import udf
 from pyspark.sql.types import StringType
 
 def _s(v):
-    """将 None / 空字符串统一替换为 '未知'，避免模板中出现 None 字样"""
     if v is None or v == '':
         return ''
     return str(v)
 
 
 def template_of(dtype):
-    if dtype in ['POI_GROUP', 'POI_HOTEL2', 'POI_XIUYU', 'POI_LVYOU', 'POI_HOTEL_OVERSEA', 'POI_BNB', 'MPOI_MOVIE']:
+    if dtype in ['POI_WAIMAI','POI_GROUP', 'POI_HOTEL2', 'POI_XIUYU', 'POI_LVYOU', 'POI_HOTEL_OVERSEA', 'POI_BNB', 'MPOI_MOVIE']:
         return template_poi
-
-    if dtype in ['POI_WAIMAI']:
-        return template_poi_waimai
 
     if dtype in ['SKU_WAIMAI']:
         return template_sku_waimai
@@ -63,16 +59,9 @@ def template_poi(r):
         f"在{_s(r.third_city_name)}、{_s(r.second_city_name)}、{_s(r.first_city_name)}（坐标：{_s(r.latitude)}，{_s(r.longitude)}），geohash5：{_s(r.geohash5)}，geohash6：{_s(r.geohash6)})。"
         f"它属于类别：{_s(r.unified_first_cate_name)}、{_s(r.unified_second_cate_name)}、{_s(r.unified_third_cate_name)}，"
         f"基本类目为{_s(r.unified_cate_name)}。"
-        f"商品的品牌为{_s(r.brand_name)}。"
         f"人均消费价格：{_s(r.avg_price)}。平均评分：{_s(r.avg_score)}。"
     )
 
-@udf(returnType=StringType())
-def template_poi_waimai(r):
-    return (
-        f"为推荐目的描述一个外卖门店：供给类型为{_s(r.feed_dtype)}。这是一个{_s(r.bg_name)}的{_s(r.bu_name)}门店，名为{_s(r.name)}。"
-        f"门店介绍：{_s(r.introduction)}。"
-    )
 
 @udf(returnType=StringType())
 def template_sku_waimai(r):

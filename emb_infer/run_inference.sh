@@ -14,9 +14,8 @@ export HF_DATASETS_CACHE="${HF_HOME}/datasets"
 # 配置参数
 CHECKPOINT_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/Tokenizer/mt_mllm_pretrain/output/mrl_distributed/checkpoint_epoch1_step22273"
 BASE_MODEL_PATH="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-VL-2B-Instruct"
-RAW_DATA='/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/raw_data/300million/*.parquet'
 
-PREPROCESSED_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/label_preprocessed/content"
+PREPROCESSED_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/label_preprocessed/600w_hitrate_click_content"
 
 pip3 install -r requirements.txt -i https://pip.sankuai.com/simple
 
@@ -32,27 +31,7 @@ export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 
 DEVICE="cuda"
 
-CACHE_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/all_items_emb/main_v2"
-
-
-# 从 AFO_SPEC 解析 node_rank 和 num_nodes（与 hope_torch_distributed_launch.py 同源）
-# read NODE_RANK NUM_NODES <<< $(python3 -c "
-# import json, os
-# spec = os.environ.get('AFO_SPEC', '').strip()
-# if not spec or spec.lower() in ('null', 'none', '{}'):
-#     print('0 1')
-# else:
-#     d = json.loads(spec)
-#     print(d['taskId'], len(d['cluster']['worker']))
-# ")
-# echo "[preprocess] node_rank=${NODE_RANK}, num_nodes=${NUM_NODES}"
-
-# python3 "${SCRIPT_DIR}/preprocess.py" \
-#     --input "$RAW_DATA" \
-#     --output "$PREPROCESSED_DIR" \
-#     --num_workers 30 \
-#     --node_rank  $NODE_RANK \
-#     --num_nodes  $NUM_NODES
+CACHE_DIR="/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/hitrate_click_600w/emb/main_v2"
 
 echo "开始infer"
 
@@ -64,5 +43,5 @@ $LAUNCH_CMD -m emb_infer.run_inference \
     --data "${PREPROCESSED_DIR}/*.parquet" \
     --cache_dir $CACHE_DIR \
     --batch_size 128 \
-    --num_workers 16 \
+    --num_workers 30 \
     --device $DEVICE 

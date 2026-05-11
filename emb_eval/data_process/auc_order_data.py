@@ -13,7 +13,7 @@ FROM (
     WHERE dt = '20260409'
       AND label IN (0, 3, 5)  
 )
-WHERE rn <= 2400000
+WHERE rn <= 6000000
 """)
 
 
@@ -81,7 +81,7 @@ JOIN test_data AS t
 # ============================================================
 
 df_feature.write.mode('overwrite').parquet(
-    'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/order/all_items'
+    'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/order/all_items_600w'
 )
 
-df.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/order/data')
+df.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/auc/order/data_600w')

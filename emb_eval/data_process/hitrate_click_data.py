@@ -10,10 +10,10 @@ FROM (
         get_json_object(featurejsonstr, '$.CLICK_IIDSEQ_20') AS click_seq,
         ROW_NUMBER() OVER(ORDER BY RAND()) AS rn
     FROM ba_dealrank.guesslike_rerank_xgb_fea_sample_data
-    WHERE dt = '20260409'
+    WHERE dt = '20260505'
       AND label = 1   -- 仅保留点击样本
 )
-WHERE rn <= 1200000
+WHERE rn <= 6000000
 """)
 
 # ============================================================
@@ -50,27 +50,25 @@ WHERE dtype IS NOT NULL AND dtype != ''
 df_items.createOrReplaceTempView('test_data')
 
  
-df111 = spark.read.orc('viewfs://hadoop-meituan/user/hadoop-recsys/huoshijie/ba_dealrank_test.db/dwd_multi_dtype_multimodal_embedding_infer_sample_refresh/20260329/*.orc')
-df222 = spark.read.orc('viewfs://hadoop-meituan/zw01nn09/warehouse/ba_dealrank_test.db/dwd_multi_dtype_multimodal_embedding_infer_sample/dt=20260326/part*')
-df333 = spark.read.parquet('viewfs://hadoop-meituan/user/hadoop-recsys/huoshijie/ba_dealrank_test.db/dwd_multi_dtype_multimodal_embedding_infer_sample_refresh_explude/20260405/*.parquet')
-df111.createOrReplaceTempView('feature_1')
-df222.createOrReplaceTempView('feature_2')
-df333.createOrReplaceTempView('feature_3')
+# df111 = spark.read.orc('viewfs://hadoop-meituan/user/hadoop-recsys/huoshijie/ba_dealrank_test.db/dwd_multi_dtype_multimodal_embedding_infer_sample_refresh/20260329/*.orc')
+# df222 = spark.read.orc('viewfs://hadoop-meituan/zw01nn09/warehouse/ba_dealrank_test.db/dwd_multi_dtype_multimodal_embedding_infer_sample/dt=20260326/part*')
+# df333 = spark.read.parquet('viewfs://hadoop-meituan/user/hadoop-recsys/huoshijie/ba_dealrank_test.db/dwd_multi_dtype_multimodal_embedding_infer_sample_refresh_explude/20260405/*.parquet')
+# df111.createOrReplaceTempView('feature_1')
+# df222.createOrReplaceTempView('feature_2')
+# df333.createOrReplaceTempView('feature_3')
 
 df_feature = spark.sql("""
 select f.*
 from(
-    SELECT * from feature_1
-    union all
-    select *, '1' as dt from feature_2
-    union all
-    select * from feature_3) as f
+    SELECT * 
+    from ba_dealrank_test.dwd_multi_dtype_multimodal_embedding_feature_data
+    where dt = '20260505') as f
     join
     test_data as t
     on f.id = t.iid and f.feed_dtype = t.dtype
     
 """)
 
-df_feature.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/click/all_items')
+df_feature.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/click/all_items_600w')
 
-df.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/click/data')
+df.write.mode('overwrite').parquet('viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/click/data_600w')

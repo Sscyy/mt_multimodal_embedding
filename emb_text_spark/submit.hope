@@ -3,12 +3,12 @@ type = ml-spark
 
 [resource]
 usergroup = hadoop-ba-dealrank
-queue = root.zw05_training_cluster.hadoop-recsys.serving
+queue = root.zw06_2.hadoop-recsys.algorithm_common
 
 [application]
 sparkVersion = 3.0
 appType = Python
-mainPy = prepare_data_poi.py
+mainPy = i2i_build_train.py
 
 
 # 执行作业非必须的参数，提供默认配置，可以修改，删除。

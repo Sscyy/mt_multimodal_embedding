@@ -6,14 +6,10 @@ from pyspark.sql.functions import col, struct, when
 # ─────────────────────────────────────────────
 # 配置
 # ─────────────────────────────────────────────
-DT = '20260331'
-OUTPUT_HDFS = 'file:///mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/preprocessed_data/last1'
+OUTPUT_HDFS = 'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/unified_test_data/label_preprocessed/600w_hitrate_click_content'
 
-DATA_SQL = f"""
-select *
-from  ba_dealrank.dwd_multi_dtype_multimodal_embedding_feature_data
-where feed_dtype = 'FILM'
-
+DATA_SQL = """
+SELECT * FROM parquet.`viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/label/hitrate/click/all_items_600w`
 """
 
 # ─────────────────────────────────────────────
@@ -30,9 +26,8 @@ d = col('feed_dtype')
 
 # 对比学习文本特征
 data = data.withColumn('content',
-    when(d.isin('POI_GROUP', 'POI_HOTEL2', 'POI_XIUYU', 'POI_LVYOU',
+    when(d.isin('POI_WAIMAI','POI_GROUP', 'POI_HOTEL2', 'POI_XIUYU', 'POI_LVYOU',
                 'POI_HOTEL_OVERSEA', 'POI_BNB', 'MPOI_MOVIE'),  prompts.template_poi(row))
-    .when(d == 'POI_WAIMAI',            prompts.template_poi_waimai(row))
     .when(d == 'SKU_WAIMAI',            prompts.template_sku_waimai(row))
     .when(d == 'DEAL_GROUP',            prompts.template_deal(row))
     .when(d == 'FILM',                  prompts.template_film(row))
@@ -50,9 +45,8 @@ data = data.withColumn('content',
 
 # NTP 文本特征
 data = data.withColumn('ntp_content',
-    when(d.isin('POI_GROUP', 'POI_HOTEL2', 'POI_XIUYU', 'POI_LVYOU',
+    when(d.isin('POI_WAIMAI', 'POI_GROUP', 'POI_HOTEL2', 'POI_XIUYU', 'POI_LVYOU',
                 'POI_HOTEL_OVERSEA', 'POI_BNB', 'MPOI_MOVIE'),  prompts_ntp.ntp_template_poi(row))
-    .when(d == 'POI_WAIMAI',            prompts_ntp.ntp_template_poi_waimai(row))
     .when(d == 'SKU_WAIMAI',            prompts_ntp.ntp_template_sku_waimai(row))
     .when(d == 'DEAL_GROUP',            prompts_ntp.ntp_template_deal(row))
     .when(d == 'FILM',                  prompts_ntp.ntp_template_film(row))
@@ -85,4 +79,4 @@ data = data.select(
 )
 
 # 写回
-data.write.mode('overwrite').parquet(OUTPUT_HDFS)
+data.repartition(1000).write.mode('overwrite').parquet(OUTPUT_HDFS)

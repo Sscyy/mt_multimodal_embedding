@@ -1,0 +1,46 @@
+# 表示作业的基本信息，自动填充，请勿修改
+[base]
+type = ml-easy-job
+
+[resource]
+usergroup = hadoop-ba-dealrank
+queue = root.zw05_training_cluster.hadoop-recsys.pc
+
+[roles]
+workers = 1
+worker.memory = 820000
+worker.vcore = 120
+worker.gcores80g = 8
+worker.script = sh emb_eval/run_eval_hitrate.sh
+
+[am]
+afo.app.am.resource.mb = 4096
+
+[tensorboard]
+with.tensor.board = false
+
+[docker]
+afo.docker.image.name = registry-offlinebiz.sankuai.com/custom_prod/com.sankuai.data.hadoop.gpu/hmart-waimaiad/training_cuda12.6_py310_glic2.32_torch2.8.0_fla2.8.3_re_vllm0.10.2_sglang_0.4.10_stable_fbe6cb8c:v2.0.0
+#registry-offlinebiz.sankuai.com/custom_prod/com.sankuai.data.hadoop.gpu/ba-dealrank/training_cuda11.8.0_python3.10_mtokenizer_c55d87dd:v1.1.1
+
+afo.docker.rw.volume.paths = /mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank:/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank
+
+# 是否使用预拉取
+[data]
+afo.data.prefetch=false
+
+# 是否支持容错
+[failover]
+afo.app.support.engine.failover=false
+
+[conda]
+#afo.conda.env.name = base
+#afo.conda.env.path = /mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/envs/vllm
+
+[others]
+afo.app.name = emb_eval_hitrate
+afo.app.env.YARN_CONTAINER_RUNTIME_DOCKER_SHM_SIZE_BYTES = 343597383680
+afo.xm.notice.receivers.account = suchenyan02
+
+with_requirements = false
+afo.use.acceleration.submission = true

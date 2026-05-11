@@ -1,5 +1,4 @@
 import torch
-import numpy as np
 import os
 import glob
 import argparse
@@ -10,9 +9,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from datasets import load_dataset
 from torch.utils.data import DataLoader
-# from qwen_vl_utils import process_vision_info  # 图片相关，暂时注释
+# from qwen_vl_utils import process_vision_info
+# from PIL import Image
 import torch.distributed as dist
-from datetime import timedelta 
+from datetime import timedelta
+# from dataset_func.image_processor import getViewPath
 
 # ─────────────────────────────────────────────
 # Dataset / DataLoader
@@ -21,12 +22,38 @@ from datetime import timedelta
 def build_dataloader(processor, data_files, batch_size, num_workers,
                      rank=0, world_size=1):
 
+    # def map_fn(item):
+    #     picture = item.get("picture")
+    #     item_id = item.get("item_id")
+    #     feed_dtype = item.get("feed_dtype")
+    #     if not picture or not item_id:
+    #         item["local_picture"] = None
+    #         return item
+    #     item["local_picture"] = getViewPath(item_id, feed_dtype, picture)
+    #     return item
+
+    # def filter_fn(item):
+    #     pic = item.get("local_picture")
+    #     if not pic or not os.path.exists(pic):
+    #         return False
+    #     if os.path.getsize(pic) <= 100:
+    #         return False
+    #     try:
+    #         with Image.open(pic) as img:
+    #             img.verify()
+    #         with Image.open(pic) as img:
+    #             img.convert("RGB")
+    #         return True
+    #     except Exception:
+    #         return False
+
     # rank0 先加载触发缓存生成，其他 rank 等待，避免多进程同时写缓存冲突
     if world_size > 1:
         if rank == 0:
             load_dataset("parquet", data_files=data_files, split="train")
         dist.barrier()
     dataset = load_dataset("parquet", data_files=data_files, split="train")
+    print(f"[Rank {rank}] 数据集大小: {len(dataset):,}")
 
     if world_size > 1:
         dataset = dataset.shard(num_shards=world_size, index=rank)
@@ -34,15 +61,14 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
 
 
     def collate_fn(batch):
-        # batch_image_paths = [item.get("image_path") for item in batch]
-        batch_pictures    = [item.get('picture')     for item in batch]
-        batch_item_ids    = [item.get("item_id")     for item in batch]
-        batch_feed_dtypes = [item.get("feed_dtype")  for item in batch]
-        batch_contents    = [item.get("content")     for item in batch]
+        batch_pictures    = [item.get('picture')    for item in batch]
+        batch_item_ids    = [item.get("item_id")    for item in batch]
+        batch_feed_dtypes = [item.get("feed_dtype") for item in batch]
+        batch_contents    = [item.get("content")    for item in batch]
 
         # ── 图片输入（暂时注释）──
         # messages_image = []
-        # for image_path in batch_image_paths:
+        # for image_path in batch_pictures:
         #     messages_image.append([{
         #         "role": "user",
         #         "content": [{"type": "image", "image": image_path}]
@@ -63,7 +89,7 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         #     padding=True
         # )
 
-        # ── 文本输入（content，截断到 256 token） ──
+        # ── 文本输入（content，截断到 512 token） ──
         truncated_contents = []
         for text in batch_contents:
             tokens = processor.tokenizer(
@@ -92,11 +118,11 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         )
 
         return {
-            # "image_inputs": inputs_image,   # 图片输入，暂时注释
+            # "image_inputs": inputs_image,  # 图片输入，暂时注释
             "text_inputs":  inputs_text,
             "item_id":      batch_item_ids,
             "feed_dtype":   batch_feed_dtypes,
-            "picture":   batch_pictures,
+            "picture":      batch_pictures,
             "content":      batch_contents,
         }
 
@@ -188,7 +214,7 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
     schema = pa.schema([
         ('item_id',         pa.string()),
         ('feed_dtype',      pa.string()),
-        ('picture',      pa.string()),
+        ('picture',         pa.string()),
         ('content',         pa.string()),
         # ('image_embedding', pa.list_(pa.float32())),  # 图片 embedding，暂时注释
         ('text_embedding',  pa.list_(pa.float32())),
@@ -196,7 +222,7 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
 
     item_ids_buf    = []
     feed_dtypes_buf = []
-    pictures_buf = []
+    pictures_buf    = []
     contents_buf    = []
     # image_emb_buf   = []  # 图片 embedding buffer，暂时注释
     text_emb_buf    = []
@@ -210,7 +236,7 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
         table = pa.table({
             'item_id':         item_ids_buf,
             'feed_dtype':      feed_dtypes_buf,
-            'picture':      pictures_buf,
+            'picture':         pictures_buf,
             'content':         contents_buf,
             # 'image_embedding': image_emb_buf,  # 图片 embedding，暂时注释
             'text_embedding':  text_emb_buf,
@@ -230,7 +256,7 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
         # image_inputs = batch.get('image_inputs')  # 图片输入，暂时注释
         text_inputs  = batch.get('text_inputs')
 
-        # image_emb = embedding_extractor.extract_embedding(image_inputs)  # 图片推理，暂时注释
+        # image_emb = embedding_extractor.extract_embedding(image_inputs)  # 暂时注释
         text_emb  = embedding_extractor.extract_embedding(text_inputs)
 
         # image_np = image_emb.float().cpu().numpy()  # 暂时注释
