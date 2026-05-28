@@ -28,4 +28,4 @@ echo "开始infer"
 
 LAUNCH_CMD=$(python3 "${PROJECT_ROOT}/hope_easy_job/hope_torch_distributed_launch.py")
 
-$LAUNCH_CMD -m emb_infer.run_inference_blip2_itm_vitg
+$LAUNCH_CMD -m emb_infer.run_inference_qwen3vl_emb_with_image

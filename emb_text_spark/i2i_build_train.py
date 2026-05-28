@@ -8,7 +8,9 @@ I2I_CONTENT = 'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_em
 OUTPUT_HDFS = 'viewfs://hadoop-meituan/user/hadoop-recsys/suchenyan/uni_multi_emb_test_data/i2i/i2i_data'
 
 spark.read.parquet(I2I_DATASET).createOrReplaceTempView('pairs')
-spark.read.parquet(I2I_CONTENT).createOrReplaceTempView('content')
+spark.read.parquet(I2I_CONTENT) \
+    .dropDuplicates(['item_id', 'feed_dtype']) \
+    .createOrReplaceTempView('content')
 
 df = spark.sql("""
     SELECT

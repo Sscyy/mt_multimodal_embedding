@@ -244,8 +244,8 @@ def extract_and_save_embeddings(embedding_extractor, dataloader, cache_dir,
 
 CHECKPOINT_PATH = None          # LoRA 检查点路径；raw_model=True 时可不填
 BASE_MODEL_PATH = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/yinyu14/models/huggingface.co/Qwen/Qwen3-Embedding-0.6B"            # Qwen3-Embedding 基础模型路径
-DATA            = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/preprocessed_data/last_poi_waimai/*.parquet"            # 预处理后 parquet 路径（支持 glob，如 /path/*.parquet）
-CACHE_DIR       = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/emb_infer_data/final_emb/last_extra_poi_waimai"          # Embedding 缓存输出目录
+DATA            = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/label_preprocessed/120w_hitrate_click_content/*.parquet"           # 预处理后 parquet 路径（支持 glob，如 /path/*.parquet）
+CACHE_DIR       = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/retrieval_data/hitrate_click_120w/emb/qwen3_embedding"       # Embedding 缓存输出目录
 BATCH_SIZE      = 128
 NUM_WORKERS     = 30
 DEVICE          = "cuda"

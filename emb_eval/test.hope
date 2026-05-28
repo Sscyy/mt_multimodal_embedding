@@ -4,13 +4,13 @@ type = ml-easy-job
 
 [resource]
 usergroup = hadoop-ba-dealrank
-queue = root.zw05_training_cluster.hadoop-recsys.pc
+queue = root.zw05_training_cluster.hadoop-recsys.serving
 
 [roles]
 workers = 1
-worker.memory = 820000
-worker.vcore = 120
-worker.gcores80g = 8
+worker.memory = 420000
+worker.vcore = 60
+worker.gcores80g = 4
 worker.script = sh emb_eval/run_eval_hitrate.sh
 
 [am]

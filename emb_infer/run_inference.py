@@ -93,7 +93,7 @@ def build_dataloader(processor, data_files, batch_size, num_workers,
         truncated_contents = []
         for text in batch_contents:
             tokens = processor.tokenizer(
-                text, add_special_tokens=False, truncation=True, max_length=512
+                text, add_special_tokens=False, truncation=True, max_length=1024
             )
             truncated_contents.append(
                 processor.tokenizer.decode(tokens["input_ids"], skip_special_tokens=True)

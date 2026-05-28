@@ -4,7 +4,7 @@ from func import read_parquet_file, downloadImage
 from tqdm import tqdm
 from functools import partial
 
-dir_path = '/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/label_preprocessed/content'
+dir_path = "/mnt/dolphinfs/hdd_pool/docker/user/hadoop-ba-dealrank/suchenyan/unified_test_data/label_preprocessed/120w_hitrate_click_content" 
 file_list = sorted([os.path.join(dir_path, f) for f in os.listdir(dir_path) if f.endswith('.parquet')])
 
 def chunks(lst, n):
@@ -13,21 +13,19 @@ def chunks(lst, n):
 
 def process_sample(data):
     """处理单个样本，返回 (是否处理, 是否成功)"""
-    picture   = data.get("picture", "")
+    picture    = data.get("picture", "")
     feed_dtype = data.get("feed_dtype")
-    item_id   = str(data.get("item_id", ""))
+    item_id    = str(data.get("item_id", ""))
 
-    # 检查图片URL
     if not picture or len(picture) == 0:
-        return (True, False)  # 处理了但失败（空图片）
-    
-    # 下载图片
+        return (True, False)
+
     ret = downloadImage(item_id, feed_dtype, picture)
     if ret != 1:
         print(f"pic_url err: {item_id}")
-        return (True, False)  # 处理了但失败
+        return (True, False)
         
-    return (True, True)  # 处理成功
+    return (True, True)
 
 
 # ─────────────────────────────────────────────
@@ -43,7 +41,7 @@ total_batches = len(file_list)
 with ThreadPoolExecutor(max_workers=60) as executor:
     
     for batch_idx, file_group in enumerate(
-        tqdm(chunks(file_list, 1), total=total_batches, desc="文件批次"), start=1
+        tqdm(chunks(file_list, 200), total=total_batches, desc="文件批次"), start=1
     ):
         batch_datas = []
         for f in tqdm(file_group, desc="读取数据", leave=False):
